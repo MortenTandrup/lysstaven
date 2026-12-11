@@ -66,6 +66,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--gold);outline-o
 #say em{font-style:normal;color:#b9e07a}
 #toast{position:absolute;left:50%;top:22%;transform:translateX(-50%);padding:12px 22px;border-radius:18px;background:rgba(14,30,24,.88);border:2px solid rgba(255,211,107,.6);font:700 20px Fredoka,sans-serif;text-align:center;color:var(--gold);opacity:0;transition:opacity .35s;max-width:90vw}
 #toast.on{opacity:1}
+#bigMsg{position:absolute;left:50%;top:42%;transform:translate(-50%,-50%) scale(.6);display:flex;flex-direction:column;align-items:center;gap:8px;padding:22px 34px;border-radius:28px;background:rgba(20,16,50,.86);border:3px solid var(--gold);box-shadow:0 0 50px rgba(255,211,107,.6);text-align:center;opacity:0;pointer-events:none;transition:opacity .4s,transform .5s cubic-bezier(.2,1.6,.4,1);max-width:90vw;z-index:5}
+#bigMsg.on{opacity:1;transform:translate(-50%,-50%) scale(1)}
+#bigMsg .star{font-size:54px;line-height:1;color:var(--gold);text-shadow:0 0 24px #ffd36b;animation:spinStar 2s linear infinite}
+#bigMsg b{font:700 34px Fredoka,sans-serif;color:var(--gold)}
+#bigMsg span{font:600 20px Fredoka,sans-serif;color:#fff}
+@keyframes spinStar{to{transform:rotate(360deg)}}
+#dustBar.full i{background:linear-gradient(90deg,#ffd36b,#fff3b0);box-shadow:0 0 12px #ffd36b}
 #help{position:absolute;left:16px;bottom:14px;font-size:13px;opacity:.85;text-shadow:0 1px 3px #000;max-width:60vw}
 /* touch */
 #touch{position:absolute;inset:0;pointer-events:none}
@@ -127,6 +134,7 @@ input{font:600 18px Nunito,sans-serif;padding:10px 14px;border-radius:12px;borde
   <div id="help">WASD / pile: gå · Shift: løb · R: vindsus · Mellemrum: hop · F: lysglimt · Træk med musen: drej · Esc: pause</div>
   <div id="say"></div>
   <div id="toast"></div>
+  <div id="bigMsg"><div class="star">★</div><b id="bigTitle"></b><span id="bigSub"></span></div>
   <div id="touch" hidden>
     <div id="stick"><div id="knob"></div></div>
     <button class="tbtn" id="jumpBtn">Hop</button>
@@ -946,11 +954,13 @@ function renderHUD(){
       ? c4.cages.map(m=>`<b class="${m?'on':''}"></b>`).join('') + `<span>${c4.cages.filter(Boolean).length}/3 dyr befriet</span>`
       : `<span>Grumbold</span>` + [0,1,2].map(i=>`<b class="boss ${i<C4.hits-c4.hits?'on':''}"></b>`).join('');
   else if(chapter===3) $('motes').innerHTML = c3.acorns.map(m=>`<b class="${m?'on acorn':'acorn'}"></b>`).join('') + `<span>${c3.acorns.filter(Boolean).length}/${C3.n} agern</span>`;
-  else if(c2.phase==='fly'){ const n=c2.dust.filter(Boolean).length; $('motes').innerHTML = `<span>Stjernestøv ${n}/${C2.dust}</span><div class="bar" id="dustBar"><i style="width:${Math.min(100,n/C2.dust*100)}%"></i></div>`; }
+  else if(c2.phase==='fly'){ const n=c2.dust.filter(Boolean).length; $('motes').innerHTML = `<span>Stjernestøv ${n}/${C2.dust}</span><div class="bar${n>=C2.dust?' full':''}" id="dustBar"><i style="width:${Math.min(100,n/C2.dust*100)}%"></i></div>`; }
   else $('motes').innerHTML = `<span>${c2.phase==='find' ? 'Tranens unge er væk' : 'Ungen følger dig'}</span>`;
 }
 let sayT=0, toastT=0;
 function say(who, text){ const el=$('say'); el.textContent=''; const e=document.createElement('em'); e.textContent=who+': '; el.append(e, text); el.classList.add('on'); sayT=3.6; }
+let bigT=0;
+function bigMsg(title, sub, t=5){ $('bigTitle').textContent=title; $('bigSub').textContent=sub; $('bigMsg').classList.add('on'); bigT=t; $('toast').classList.remove('on'); toastT=0; }
 function toast(text, t=2.6){ const el=$('toast'); el.textContent=text; el.classList.add('on'); toastT=t; }
 const pick = a => a[Math.floor(Math.random()*a.length)];
 
@@ -1120,12 +1130,14 @@ $('boostBtn').addEventListener('click', castBoost);
 
 const cv = renderer.domElement; let drag=null;
 cv.addEventListener('pointerdown', e=>{ if(e.pointerType==='touch' && e.clientX<innerWidth*.4) return; drag={id:e.pointerId,x:e.clientX,y:e.clientY}; cv.setPointerCapture(e.pointerId); });
-cv.addEventListener('pointermove', e=>{ if(!drag||drag.id!==e.pointerId) return; cam.yaw -= (e.clientX-drag.x)*.0055; cam.pitch = Math.min(1.1, Math.max(.05, cam.pitch + (e.clientY-drag.y)*.004)); drag.x=e.clientX; drag.y=e.clientY; });
+cv.addEventListener('pointermove', e=>{ if(!drag||drag.id!==e.pointerId) return; const sens = e.pointerType==='touch' ? .55 : 1; cam.yaw -= (e.clientX-drag.x)*.0055*sens; cam.pitch = Math.min(1.1, Math.max(.05, cam.pitch + (e.clientY-drag.y)*.004*sens)); drag.x=e.clientX; drag.y=e.clientY; });
 cv.addEventListener('pointerup', ()=>drag=null); cv.addEventListener('pointercancel', ()=>drag=null);
 cv.addEventListener('wheel', e=>{ cam.dist = Math.min(11, Math.max(3.5, cam.dist + e.deltaY*.005)); e.preventDefault(); }, {passive:false});
 
 // touch controls
 const touch = {x:0, z:0, run:false, id:null};
+// gentler steering on touch screens: a dead zone in the middle, soft near the centre, max = scale
+function touchCurve(v, scale, power=1.7){ const a=Math.abs(v); if(a<.15) return 0; return Math.sign(v)*Math.pow(Math.min(1,(a-.15)/.8), power)*scale; }
 if(matchMedia('(pointer:coarse)').matches){
   $('touch').hidden=false; $('help').hidden=true; document.body.classList.add('coarse');
   const st=$('stick'), kn=$('knob');
@@ -1196,9 +1208,9 @@ function showWon(n, title, text, note){
 
 const tmp = new THREE.Vector3();
 function updatePlayer(dt){
-  let ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0) + touch.x;
-  let iz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0) + touch.z;
   const follow = settings.camera!=='fri';
+  let ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0) + (follow ? touchCurve(touch.x, .5) : touch.x);
+  let iz=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0) + (follow ? touchCurve(touch.z, 1, 1) : touch.z);
   let len;
   if(follow){
     // the camera stays behind the hero: left/right turn, up/down walk forward/back
@@ -1471,6 +1483,7 @@ function updateHUD(dt){
   if(drone) drone.gain.setTargetAtTime(Math.min(1, musicLevel*1.6)*.9, AC.currentTime, .25);
   if(sayT>0){ sayT-=dt; if(sayT<=0) $('say').classList.remove('on'); }
   if(toastT>0){ toastT-=dt; if(toastT<=0) $('toast').classList.remove('on'); }
+  if(bigT>0){ bigT-=dt; if(bigT<=0) $('bigMsg').classList.remove('on'); }
 }
 
 /* ======================= KAPITEL 2: Tranen over søen ======================= */
@@ -1753,8 +1766,8 @@ function startFlight(){
 const v1=new THREE.Vector3(), v2=new THREE.Vector3();
 function updateFlight(dt){
   const t=elapsed;
-  const ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+touch.x;
-  const iy=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+touch.z;
+  const ix=(keys.KeyD||keys.ArrowRight?1:0)-(keys.KeyA||keys.ArrowLeft?1:0)+touchCurve(touch.x, .6);
+  const iy=(keys.KeyW||keys.ArrowUp?1:0)-(keys.KeyS||keys.ArrowDown?1:0)+touchCurve(touch.z, .8);
   state.boost=Math.max(0,state.boost-dt); state.boostCd=Math.max(0,state.boostCd-dt); fl.inv=Math.max(0,fl.inv-dt);
   fl.speed += ((state.boost>0 ? 29 : 17) - fl.speed)*Math.min(1,2*dt);
   fl.yaw -= Math.max(-1,Math.min(1,ix))*1.3*dt;
@@ -1788,7 +1801,7 @@ function updateFlight(dt){
   // star dust
   let n=c2.dust.filter(Boolean).length;
   ch2.dust.forEach((p,i)=>{ if(c2.dust[i]) return; if(p.distanceTo(fl.pos)<3.6){ c2.dust[i]=true; n++; tone(1568+n*20,.25,{vol:.07}); tone(2349+n*20,.3,{vol:.05,delay:.06}); renderHUD();
-    if(n===C2.dust){ toast('30 stjernestøv! Flyv til den lysende ring på bjergtoppen!', 4.5); ch2.peakRing.material.color.set(new THREE.Color(2.6,1.9,.5)); ch2.peakBeam.material.color.set(new THREE.Color(1,.8,.3)); saveGame(false); }
+    if(n===C2.dust){ bigMsg('Du har alt stjernestøvet!', 'Flyv nu til den lysende ring på toppen af bjerget. Følg pilen!', 6); sfx.win(); ch2.peakRing.material.color.set(new THREE.Color(2.6,1.9,.5)); ch2.peakBeam.material.color.set(new THREE.Color(1,.8,.3)); saveGame(false); }
     else if(n%10===0) saveGame(false); } });
   // rings give speed
   ch2.rings.forEach(rg=>{ rg.cd-=dt; if(rg.cd<=0 && rg.m.position.distanceTo(fl.pos)<4.6){ rg.cd=4; state.boost=Math.max(state.boost,2.2); [1047,1319,1568].forEach((f,i)=>tone(f,.35,{vol:.07,delay:i*.05})); } });
