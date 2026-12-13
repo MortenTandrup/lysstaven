@@ -285,7 +285,8 @@ const DIFF = {let:{chase:3.4, see:17, patrol:2.0}, normal:{chase:4.0, see:21, pa
 
 /* ---------------- noise & random ---------------- */
 function mulberry32(a){ return function(){ a|=0; a=a+0x6D2B79F5|0; let t=Math.imul(a^a>>>15,1|a); t=t+Math.imul(t^t>>>7,61|t)^t; return ((t^t>>>14)>>>0)/4294967296; }; }
-const rand = mulberry32(20261211);
+let rand = mulberry32(20261211);
+const newSeed = () => (Math.random()*4294967295)>>>0;
 const R = (a,b) => a + (b-a)*rand();
 function hash(x,z){ const s = Math.sin(x*127.1 + z*311.7)*43758.5453; return s - Math.floor(s); }
 function vnoise(x,z){ const xi=Math.floor(x), zi=Math.floor(z), xf=x-xi, zf=z-zi; const u=xf*xf*(3-2*xf), v=zf*zf*(3-2*zf);
@@ -294,15 +295,17 @@ function fbm(x,z){ let f=0, amp=1, fr=1, sum=0; for(let i=0;i<4;i++){ f+=vnoise(
 const smooth = (a,b,t) => { t = Math.min(1, Math.max(0, (t-a)/(b-a))); return t*t*(3-2*t); };
 
 /* ---------------- world shape ---------------- */
-const pathX = z => 16*Math.sin(z*0.026) + 7*Math.sin(z*0.067 + 1.3);
+// chapter 1 path shape; buildWorld1 picks new random values for every new game
+const P1 = {a1:16, f1:.026, p1:0, a2:7, f2:.067, p2:1.3, hx:0, hz:0};
+const pathX = z => P1.a1*Math.sin(z*P1.f1+P1.p1) + P1.a2*Math.sin(z*P1.f2+P1.p2);
 const pathDist = (x,z) => Math.abs(x - pathX(z));
-const START = {x:pathX(84), z:84};
-const CRYSTAL = {x:pathX(-86), z:-86};
+const START = {x:0, z:84};
+const CRYSTAL = {x:0, z:-86};
 let LIMIT = 100;
 let heightFn = (x,z) => height1(x,z);
 const heightAt = (x,z) => heightFn(x,z);
 function height1(x,z){
-  let h = (fbm(x*0.018+10, z*0.018-4) - .5)*16 + (fbm(x*0.09, z*0.09) - .5)*1.3;
+  let h = (fbm(x*0.018+10+P1.hx, z*0.018-4+P1.hz) - .5)*16 + (fbm(x*0.09, z*0.09) - .5)*1.3;
   h *= 0.3 + 0.7*smooth(2, 12, pathDist(x,z));
   const dc = Math.hypot(x-CRYSTAL.x, z-CRYSTAL.z);
   h *= 0.15 + 0.85*smooth(9, 22, dc);
@@ -443,54 +446,13 @@ function forNear(x,z,cb){ const ix=Math.floor(x/CELL), iz=Math.floor(z/CELL); fo
 function blocked(x,z,r){ let hit=false; forNear(x,z,c=>{ if(Math.hypot(x-c.x,z-c.z)<c.r+r) hit=true; }); return hit; }
 function collide(p, r){ forNear(p.x,p.z,c=>{ const dx=p.x-c.x, dz=p.z-c.z, d=Math.hypot(dx,dz), m=c.r+r; if(d<m && d>1e-4){ p.x=c.x+dx/d*m; p.z=c.z+dz/d*m; } }); }
 
-/* ---------------- terrain ---------------- */
-{
-  const SIZE=280, SEG=220;
-  const g = new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG); g.rotateX(-Math.PI/2);
-  const p = g.attributes.position, cols = new Float32Array(p.count*3), c = new THREE.Color(), dirt = new THREE.Color(), moss = new THREE.Color();
-  for(let i=0;i<p.count;i++){
-    const x=p.getX(i), z=p.getZ(i); p.setY(i, heightAt(x,z));
-    const n=fbm(x*.11,z*.11), n2=fbm(x*.03+5,z*.03);
-    c.setRGB(0.04+n*0.05+n2*0.03, 0.095+n*0.07, 0.018+n*0.012);
-    moss.setRGB(0.03,0.06,0.02); c.lerp(moss, smooth(.55,.75,n2)*.6);
-    dirt.setRGB(0.17+n*0.06, 0.105+n*0.03, 0.05);
-    c.lerp(dirt, 1-smooth(1.6, 3.6, pathDist(x,z) + (n-.5)*1.5));
-    const dc=Math.hypot(x-CRYSTAL.x,z-CRYSTAL.z); if(dc<15){ moss.setRGB(.08,.14,.03); c.lerp(moss, 1-smooth(6,15,dc)); }
-    cols[i*3]=c.r; cols[i*3+1]=c.g; cols[i*3+2]=c.b;
-  }
-  g.setAttribute('color', new THREE.BufferAttribute(cols,3)); g.computeVertexNormals();
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({vertexColors:true, map:groundTex, bumpMap:groundTex, bumpScale:1.2, roughness:1}));
-  m.receiveShadow = true; scene.add(m);
-}
 
 /* ---------------- placement plan ---------------- */
 const MOTE_Z = [60, 33, 6, -24, -54];
-const moteSpots = MOTE_Z.map((z,i) => { const side = i%2 ? 1 : -1; const x = pathX(z) + side*R(10,17); return {x, z}; });
-const bushes = [];
-for(let z=76; z>-74; z-=R(7,11)){
-  const side = rand()<.5 ? -1 : 1;
-  bushes.push({x:pathX(z)+side*R(4.2,8), z});
-  if(rand()<.35) bushes.push({x:pathX(z)-side*R(5,11), z:z+R(-3,3)});
-}
-for(let i=0;i<10;i++){ const z=R(-80,80); bushes.push({x:pathX(z)+(rand()<.5?-1:1)*R(12,24), z}); }
+const moteSpots = [], bushes = [], trees = [], shafts = [], motes = [], crystal = {};
+let world1 = null, seed1 = 0;
 const keepClear = (x,z,r) => moteSpots.some(m=>Math.hypot(x-m.x,z-m.z)<r) || bushes.some(b=>Math.hypot(x-b.x,z-b.z)<r) || Math.hypot(x-CRYSTAL.x,z-CRYSTAL.z)<18 || Math.hypot(x-START.x,z-START.z)<9;
 
-/* ---------------- trees ---------------- */
-const trees = [];
-{
-  let tries=0;
-  while(trees.length<760 && tries<30000){
-    tries++;
-    const x=R(-122,122), z=R(-122,122);
-    if(pathDist(x,z) < 5 + rand()*4) continue;
-    if(keepClear(x,z,3.2)) continue;
-    if(trees.some(t=>Math.abs(t.x-x)<2.8 && Math.abs(t.z-z)<2.8)) continue;
-    const pine = rand() < .45;
-    const t = {x, z, y:heightAt(x,z), pine, h: pine ? R(10,17) : R(6.5,10.5), s:R(.8,1.35), lean:R(-.06,.06), rot:rand()*6.28};
-    trees.push(t); addCollider(x, z, .42*t.s + .12);
-  }
-  buildForest(scene, trees, 3);
-}
 function buildForest(target, trees, detail, fall=false){
   const trunkGeo = lumpy(new THREE.CylinderGeometry(.22,.4,1,9,6).translate(0,.5,0), .0, 1);
   const trunkMat = seeThrough(new THREE.MeshStandardMaterial({color:'#7a6050', map:barkTex, roughness:.95}));
@@ -521,43 +483,6 @@ function buildForest(target, trees, detail, fall=false){
   for(const m of [trunks,pines,blobs]){ m.castShadow=true; m.receiveShadow=true; target.add(m); }
 }
 
-/* ---------------- bushes (hiding places) ---------------- */
-{
-  const geo = lumpy(new THREE.IcosahedronGeometry(1,3), .14, 4.3, 1.3);
-  const list=[], berries=[];
-  bushes.forEach(b => {
-    b.y = heightAt(b.x,b.z);
-    for(let k=0;k<7;k++){ const a=rand()*6.28, r=k?R(.4,1.2):0, s=R(.8,1.15);
-      const bl={x:b.x+Math.cos(a)*r, y:b.y+R(.55,1.05), z:b.z+Math.sin(a)*r, s}; list.push(bl);
-      for(let q=0;q<2;q++){ const d=new THREE.Vector3(R(-1,1),R(-.1,1),R(-1,1)).normalize(); berries.push({x:bl.x+d.x*s*.95, y:bl.y+d.y*s*.8, z:bl.z+d.z*s*.95}); }
-    }
-  });
-  const m = new THREE.InstancedMesh(geo, seeThrough(new THREE.MeshStandardMaterial({roughness:.9})), list.length);
-  const c = new THREE.Color();
-  list.forEach((b,i)=>{ dummy.position.set(b.x,b.y,b.z); dummy.rotation.set(rand(),rand()*6,rand()); dummy.scale.set(b.s,b.s*.85,b.s); dummy.updateMatrix(); m.setMatrixAt(i,dummy.matrix); m.setColorAt(i,c.setRGB(R(.02,.04),R(.08,.13),R(.02,.035))); });
-  m.castShadow=true; m.receiveShadow=true; scene.add(m);
-  const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(.085,8,6), std('#8a3ad8',{emissive:'#4a0f8a',emissiveIntensity:.6,roughness:.3}), berries.length);
-  berries.forEach((b,i)=>{ dummy.position.set(b.x,b.y,b.z); dummy.rotation.set(0,0,0); dummy.scale.setScalar(R(.8,1.3)); dummy.updateMatrix(); bm.setMatrixAt(i,dummy.matrix); });
-  scene.add(bm);
-}
-
-/* ---------------- rocks, mushrooms ---------------- */
-{
-  const geo = lumpy(new THREE.DodecahedronGeometry(1,2), .22, 2.2, 3);
-  const list=[]; let tries=0;
-  while(list.length<150 && tries<5000){ tries++; const x=R(-115,115), z=R(-115,115); if(pathDist(x,z)<2.8 || keepClear(x,z,2.5) || blocked(x,z,1.2)) continue;
-    const s=R(.3,1.8); list.push({x,z,s,y:heightAt(x,z)}); if(s>1) addCollider(x,z,s*.85); }
-  const m = new THREE.InstancedMesh(geo, std('#8a8a7a',{roughness:.95}), list.length);
-  const c=new THREE.Color();
-  list.forEach((r,i)=>{ dummy.position.set(r.x,r.y+r.s*.15,r.z); dummy.rotation.set(rand(),rand()*6,rand()); dummy.scale.set(r.s*R(.9,1.4),r.s*R(.5,.8),r.s); dummy.updateMatrix(); m.setMatrixAt(i,dummy.matrix); const g=R(.12,.22); m.setColorAt(i,c.setRGB(g*.85,g+R(0,.05),g*.7)); });
-  m.castShadow=true; m.receiveShadow=true; scene.add(m);
-
-  const ml=[]; for(let i=0;i<110;i++){ const t=trees[Math.floor(rand()*trees.length)]; const a=rand()*6.28, r=R(.8,1.8); const x=t.x+Math.cos(a)*r, z=t.z+Math.sin(a)*r; ml.push({x,z,y:heightAt(x,z),s:R(.7,1.7)}); }
-  const stem = new THREE.InstancedMesh(new THREE.CylinderGeometry(.04,.055,.2,8).translate(0,.1,0), std('#efe6d2'), ml.length);
-  const cap = new THREE.InstancedMesh(new THREE.SphereGeometry(.13,14,8,0,Math.PI*2,0,Math.PI/2).scale(1,.75,1), std('#c4261c',{roughness:.45}), ml.length);
-  ml.forEach((q,i)=>{ dummy.rotation.set(0,0,0); dummy.position.set(q.x,q.y,q.z); dummy.scale.setScalar(q.s); dummy.updateMatrix(); stem.setMatrixAt(i,dummy.matrix); dummy.position.y=q.y+.19*q.s; dummy.updateMatrix(); cap.setMatrixAt(i,dummy.matrix); });
-  stem.castShadow=cap.castShadow=true; scene.add(stem,cap);
-}
 
 /* ---------------- grass & flowers ---------------- */
 const GRASS_MAX = 15000;
@@ -603,74 +528,13 @@ function makeGrassMesh(count){
   const mat = windy(new THREE.MeshStandardMaterial({vertexColors:true, side:THREE.DoubleSide, roughness:.85}));
   const m = new THREE.InstancedMesh(geo, mat, count); m.receiveShadow = true; return m;
 }
-{
-  grassMesh = makeGrassMesh(GRASS_MAX);
-  const c = new THREE.Color(); let i=0, tries=0;
-  while(i<GRASS_MAX && tries<GRASS_MAX*4){ tries++;
-    let x,z; if(rand()<.78){ z=R(-112,112); x=pathX(z)+R(-28,28); } else { x=R(-118,118); z=R(-118,118); }
-    const d=pathDist(x,z); if(d<1.3 && rand()<.9) continue;
-    if(Math.hypot(x-CRYSTAL.x,z-CRYSTAL.z)<2.2) continue;
-    const s = d<3 ? R(.5,.8) : R(.8,1.5);
-    dummy.position.set(x,heightAt(x,z)-.02,z); dummy.rotation.set(0,rand()*6.28,0); dummy.scale.set(s,s*R(.8,1.4),s); dummy.updateMatrix();
-    grassMesh.setMatrixAt(i,dummy.matrix);
-    const k=R(.75,1.2), gold=rand()<.15; grassMesh.setColorAt(i, gold ? c.setRGB(.42*k,.36*k,.1*k) : c.setRGB(.14*k,.3*k,.06*k));
-    i++;
-  }
-  grassMesh.count=grassN1=i; scene.add(grassMesh);
 
-  const fl=[]; while(fl.length<1600){ let z=R(-110,110), x=pathX(z)+R(-22,22); if(rand()<.2){ const a=rand()*6.28, r=R(3,14); x=CRYSTAL.x+Math.cos(a)*r; z=CRYSTAL.z+Math.sin(a)*r; } if(pathDist(x,z)<2) continue; fl.push({x,z}); }
-  const fm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.07,1), new THREE.MeshStandardMaterial({roughness:.6}), fl.length);
-  const palette=[[1,1,.95],[1,.82,.15],[.62,.42,1],[1,.45,.6]];
-  fl.forEach((f,j)=>{ dummy.position.set(f.x,heightAt(f.x,f.z)+R(.18,.4),f.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,.5,1); dummy.updateMatrix(); fm.setMatrixAt(j,dummy.matrix); const p=palette[Math.floor(rand()*palette.length)]; fm.setColorAt(j,c.setRGB(p[0],p[1],p[2])); });
-  scene.add(fm);
-}
-
-/* ---------------- light shafts & pollen ---------------- */
-const shafts = [];
-{
-  const mat = new THREE.MeshBasicMaterial({map:shaftTex, color:new THREE.Color(1,.82,.55), transparent:true, opacity:.13, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
-  for(let i=0;i<18;i++){ const z=80-i*9.5+R(-3,3), x=pathX(z)+R(-9,9);
-    const m=new THREE.Mesh(new THREE.PlaneGeometry(R(2,4.5),34), mat);
-    m.position.set(x,heightAt(x,z),z).addScaledVector(sunDir,15); scene.add(m); shafts.push(m); }
-}
+/* ---------------- pollen ---------------- */
 const POLLEN=380;
 const pollen = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({map:glowTex, color:new THREE.Color(1,.85,.5), size:.16, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending}));
 const pollenSeed = [];
 { const a=new Float32Array(POLLEN*3); for(let i=0;i<POLLEN;i++){ pollenSeed.push({x:R(-22,22), z:R(-22,22), y:R(.3,5), p:rand()*6.28}); } pollen.geometry.setAttribute('position', new THREE.BufferAttribute(a,3)); pollen.frustumCulled=false; scene.add(pollen); }
 
-/* ---------------- motes (lysfnug) ---------------- */
-const motes = moteSpots.map((s,i) => {
-  const g = new THREE.Group(); const y = heightAt(s.x,s.z)+1.3; g.position.set(s.x,y,s.z);
-  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.17,2), new THREE.MeshBasicMaterial({color:new THREE.Color(4,3.2,1.5)}));
-  const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:new THREE.Color(1,.75,.3), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true}));
-  halo.scale.setScalar(2.2);
-  const sparks = []; for(let k=0;k<6;k++){ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:new THREE.Color(2,1.6,.8), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); sp.scale.setScalar(.22); g.add(sp); sparks.push(sp); }
-  const light = new THREE.PointLight(0xffc870, 7, 9, 2); light.position.y=.2;
-  g.add(core, halo, light); scene.add(g);
-  return {g, core, sparks, light, x:s.x, z:s.z, baseY:y, i};
-});
-
-/* ---------------- crystal clearing ---------------- */
-const crystal = {};
-{
-  const cy = heightAt(CRYSTAL.x,CRYSTAL.z);
-  const stone = std('#8d8b80',{roughness:.95});
-  const ped = mesh(new THREE.CylinderGeometry(1.1,1.4,.9,12), stone, CRYSTAL.x, cy+.4, CRYSTAL.z); scene.add(ped); addCollider(CRYSTAL.x,CRYSTAL.z,1.3);
-  for(let i=0;i<9;i++){ const a=i/9*6.28, x=CRYSTAL.x+Math.cos(a)*8.5, z=CRYSTAL.z+Math.sin(a)*8.5, h=R(2.2,3.4);
-    const s=mesh(lumpy(new THREE.BoxGeometry(1,1,1,4,4,4),.12,3,i),stone,x,heightAt(x,z)+h/2-.2,z); s.scale.set(R(.9,1.2),h,R(.6,.8)); s.rotation.set(R(-.08,.08),-a,R(-.08,.08)); scene.add(s); addCollider(x,z,.6); }
-  const cm = new THREE.MeshStandardMaterial({color:'#c8f6ff', emissive:new THREE.Color('#58d6ff'), emissiveIntensity:2.2, metalness:.3, roughness:.08, transparent:true, opacity:.92});
-  const c = new THREE.Mesh(new THREE.OctahedronGeometry(.6,0), cm); c.scale.set(1,2,1); c.position.set(CRYSTAL.x, cy+2.3, CRYSTAL.z); scene.add(c);
-  const light = new THREE.PointLight(0x7fe0ff, 30, 18, 2); light.position.copy(c.position); scene.add(light);
-  const dome = new THREE.Mesh(new THREE.SphereGeometry(4.3,48,24,0,Math.PI*2,0,Math.PI/2), new THREE.ShaderMaterial({
-    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide,
-    uniforms:{uTime:windU, uFade:{value:1}},
-    vertexShader:`varying vec3 vN; varying vec3 vV; varying float vY; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); vY=position.y; gl_Position=projectionMatrix*mv; }`,
-    fragmentShader:`uniform float uTime; uniform float uFade; varying vec3 vN; varying vec3 vV; varying float vY;
-      void main(){ float f=pow(1.-abs(dot(vN,vV)),2.2); float b=.5+.5*sin(vY*5.-uTime*2.2); vec3 c=mix(vec3(.55,.3,1.),vec3(1.,.8,.35),b)*(f*1.5+.06); gl_FragColor=vec4(c*uFade,1.); }`
-  }));
-  dome.position.set(CRYSTAL.x, cy-.1, CRYSTAL.z); scene.add(dome);
-  Object.assign(crystal, {mesh:c, light, dome, y:cy});
-}
 
 /* ---------------- characters ---------------- */
 function makeHero(){
@@ -802,8 +666,158 @@ function makeBeam(color, r, target=scene){
     new THREE.MeshBasicMaterial({map:beamTex, color, transparent:true, opacity:.5, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide, fog:false}));
   m.renderOrder = 2; target.add(m); return m;
 }
-motes.forEach(m => { m.beam = makeBeam(new THREE.Color(1,.75,.3), .35); m.beam.position.set(m.x, m.baseY-1.3, m.z); });
-crystal.beam = makeBeam(new THREE.Color(.6,.35,1), .6); crystal.beam.position.set(CRYSTAL.x, crystal.y, CRYSTAL.z);
+/* ---------------- chapter 1 world: rebuilt with a new random layout for every new game ---------------- */
+function disposeObj(o){ o.traverse(n=>{ if(n.geometry) n.geometry.dispose(); if(n.material) (Array.isArray(n.material)?n.material:[n.material]).forEach(m=>m.dispose()); if(n.dispose && n.isInstancedMesh) n.dispose(); }); }
+function buildWorld1(seed){
+  seed1 = seed;
+  if(world1){ scene.remove(world1); disposeObj(world1); }
+  world1 = new THREE.Group(); scene.add(world1);
+  const prevRand=rand, prevGrid=grid, prevH=heightFn; rand=mulberry32(seed); grid=grids[1]; grid.clear(); heightFn=height1;
+  P1.a1=R(11,18)*(rand()<.5?-1:1); P1.f1=R(.02,.031); P1.p1=R(0,6.28); P1.a2=R(4,8)*(rand()<.5?-1:1); P1.f2=R(.05,.075); P1.p2=R(0,6.28); P1.hx=R(-60,60); P1.hz=R(-60,60);
+  START.x=pathX(84); CRYSTAL.x=pathX(-86);
+/* ---------------- terrain ---------------- */
+{
+  const SIZE=280, SEG=220;
+  const g = new THREE.PlaneGeometry(SIZE,SIZE,SEG,SEG); g.rotateX(-Math.PI/2);
+  const p = g.attributes.position, cols = new Float32Array(p.count*3), c = new THREE.Color(), dirt = new THREE.Color(), moss = new THREE.Color();
+  for(let i=0;i<p.count;i++){
+    const x=p.getX(i), z=p.getZ(i); p.setY(i, heightAt(x,z));
+    const n=fbm(x*.11,z*.11), n2=fbm(x*.03+5,z*.03);
+    c.setRGB(0.04+n*0.05+n2*0.03, 0.095+n*0.07, 0.018+n*0.012);
+    moss.setRGB(0.03,0.06,0.02); c.lerp(moss, smooth(.55,.75,n2)*.6);
+    dirt.setRGB(0.17+n*0.06, 0.105+n*0.03, 0.05);
+    c.lerp(dirt, 1-smooth(1.6, 3.6, pathDist(x,z) + (n-.5)*1.5));
+    const dc=Math.hypot(x-CRYSTAL.x,z-CRYSTAL.z); if(dc<15){ moss.setRGB(.08,.14,.03); c.lerp(moss, 1-smooth(6,15,dc)); }
+    cols[i*3]=c.r; cols[i*3+1]=c.g; cols[i*3+2]=c.b;
+  }
+  g.setAttribute('color', new THREE.BufferAttribute(cols,3)); g.computeVertexNormals();
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({vertexColors:true, map:groundTex, bumpMap:groundTex, bumpScale:1.2, roughness:1}));
+  m.receiveShadow = true; world1.add(m);
+}
+  /* placement plan */
+  moteSpots.length=0; MOTE_Z.forEach(z0 => { const z=z0+R(-5,5), side=rand()<.5?-1:1; moteSpots.push({x:pathX(z)+side*R(9,17), z}); });
+  bushes.length=0;
+for(let z=76; z>-74; z-=R(7,11)){
+  const side = rand()<.5 ? -1 : 1;
+  bushes.push({x:pathX(z)+side*R(4.2,8), z});
+  if(rand()<.35) bushes.push({x:pathX(z)-side*R(5,11), z:z+R(-3,3)});
+}
+for(let i=0;i<10;i++){ const z=R(-80,80); bushes.push({x:pathX(z)+(rand()<.5?-1:1)*R(12,24), z}); }
+  trees.length=0;
+{
+  let tries=0;
+  while(trees.length<760 && tries<30000){
+    tries++;
+    const x=R(-122,122), z=R(-122,122);
+    if(pathDist(x,z) < 5 + rand()*4) continue;
+    if(keepClear(x,z,3.2)) continue;
+    if(trees.some(t=>Math.abs(t.x-x)<2.8 && Math.abs(t.z-z)<2.8)) continue;
+    const pine = rand() < .45;
+    const t = {x, z, y:heightAt(x,z), pine, h: pine ? R(10,17) : R(6.5,10.5), s:R(.8,1.35), lean:R(-.06,.06), rot:rand()*6.28};
+    trees.push(t); addCollider(x, z, .42*t.s + .12);
+  }
+  buildForest(world1, trees, 3);
+}
+/* ---------------- bushes (hiding places) ---------------- */
+{
+  const geo = lumpy(new THREE.IcosahedronGeometry(1,3), .14, 4.3, 1.3);
+  const list=[], berries=[];
+  bushes.forEach(b => {
+    b.y = heightAt(b.x,b.z);
+    for(let k=0;k<7;k++){ const a=rand()*6.28, r=k?R(.4,1.2):0, s=R(.8,1.15);
+      const bl={x:b.x+Math.cos(a)*r, y:b.y+R(.55,1.05), z:b.z+Math.sin(a)*r, s}; list.push(bl);
+      for(let q=0;q<2;q++){ const d=new THREE.Vector3(R(-1,1),R(-.1,1),R(-1,1)).normalize(); berries.push({x:bl.x+d.x*s*.95, y:bl.y+d.y*s*.8, z:bl.z+d.z*s*.95}); }
+    }
+  });
+  const m = new THREE.InstancedMesh(geo, seeThrough(new THREE.MeshStandardMaterial({roughness:.9})), list.length);
+  const c = new THREE.Color();
+  list.forEach((b,i)=>{ dummy.position.set(b.x,b.y,b.z); dummy.rotation.set(rand(),rand()*6,rand()); dummy.scale.set(b.s,b.s*.85,b.s); dummy.updateMatrix(); m.setMatrixAt(i,dummy.matrix); m.setColorAt(i,c.setRGB(R(.02,.04),R(.08,.13),R(.02,.035))); });
+  m.castShadow=true; m.receiveShadow=true; world1.add(m);
+  const bm = new THREE.InstancedMesh(new THREE.SphereGeometry(.085,8,6), std('#8a3ad8',{emissive:'#4a0f8a',emissiveIntensity:.6,roughness:.3}), berries.length);
+  berries.forEach((b,i)=>{ dummy.position.set(b.x,b.y,b.z); dummy.rotation.set(0,0,0); dummy.scale.setScalar(R(.8,1.3)); dummy.updateMatrix(); bm.setMatrixAt(i,dummy.matrix); });
+  world1.add(bm);
+}
+
+/* ---------------- rocks, mushrooms ---------------- */
+{
+  const geo = lumpy(new THREE.DodecahedronGeometry(1,2), .22, 2.2, 3);
+  const list=[]; let tries=0;
+  while(list.length<150 && tries<5000){ tries++; const x=R(-115,115), z=R(-115,115); if(pathDist(x,z)<2.8 || keepClear(x,z,2.5) || blocked(x,z,1.2)) continue;
+    const s=R(.3,1.8); list.push({x,z,s,y:heightAt(x,z)}); if(s>1) addCollider(x,z,s*.85); }
+  const m = new THREE.InstancedMesh(geo, std('#8a8a7a',{roughness:.95}), list.length);
+  const c=new THREE.Color();
+  list.forEach((r,i)=>{ dummy.position.set(r.x,r.y+r.s*.15,r.z); dummy.rotation.set(rand(),rand()*6,rand()); dummy.scale.set(r.s*R(.9,1.4),r.s*R(.5,.8),r.s); dummy.updateMatrix(); m.setMatrixAt(i,dummy.matrix); const g=R(.12,.22); m.setColorAt(i,c.setRGB(g*.85,g+R(0,.05),g*.7)); });
+  m.castShadow=true; m.receiveShadow=true; world1.add(m);
+
+  const ml=[]; for(let i=0;i<110;i++){ const t=trees[Math.floor(rand()*trees.length)]; const a=rand()*6.28, r=R(.8,1.8); const x=t.x+Math.cos(a)*r, z=t.z+Math.sin(a)*r; ml.push({x,z,y:heightAt(x,z),s:R(.7,1.7)}); }
+  const stem = new THREE.InstancedMesh(new THREE.CylinderGeometry(.04,.055,.2,8).translate(0,.1,0), std('#efe6d2'), ml.length);
+  const cap = new THREE.InstancedMesh(new THREE.SphereGeometry(.13,14,8,0,Math.PI*2,0,Math.PI/2).scale(1,.75,1), std('#c4261c',{roughness:.45}), ml.length);
+  ml.forEach((q,i)=>{ dummy.rotation.set(0,0,0); dummy.position.set(q.x,q.y,q.z); dummy.scale.setScalar(q.s); dummy.updateMatrix(); stem.setMatrixAt(i,dummy.matrix); dummy.position.y=q.y+.19*q.s; dummy.updateMatrix(); cap.setMatrixAt(i,dummy.matrix); });
+  stem.castShadow=cap.castShadow=true; world1.add(stem,cap);
+}
+{
+  grassMesh = makeGrassMesh(GRASS_MAX);
+  const c = new THREE.Color(); let i=0, tries=0;
+  while(i<GRASS_MAX && tries<GRASS_MAX*4){ tries++;
+    let x,z; if(rand()<.78){ z=R(-112,112); x=pathX(z)+R(-28,28); } else { x=R(-118,118); z=R(-118,118); }
+    const d=pathDist(x,z); if(d<1.3 && rand()<.9) continue;
+    if(Math.hypot(x-CRYSTAL.x,z-CRYSTAL.z)<2.2) continue;
+    const s = d<3 ? R(.5,.8) : R(.8,1.5);
+    dummy.position.set(x,heightAt(x,z)-.02,z); dummy.rotation.set(0,rand()*6.28,0); dummy.scale.set(s,s*R(.8,1.4),s); dummy.updateMatrix();
+    grassMesh.setMatrixAt(i,dummy.matrix);
+    const k=R(.75,1.2), gold=rand()<.15; grassMesh.setColorAt(i, gold ? c.setRGB(.42*k,.36*k,.1*k) : c.setRGB(.14*k,.3*k,.06*k));
+    i++;
+  }
+  grassMesh.count=grassN1=i; world1.add(grassMesh);
+
+  const fl=[]; while(fl.length<1600){ let z=R(-110,110), x=pathX(z)+R(-22,22); if(rand()<.2){ const a=rand()*6.28, r=R(3,14); x=CRYSTAL.x+Math.cos(a)*r; z=CRYSTAL.z+Math.sin(a)*r; } if(pathDist(x,z)<2) continue; fl.push({x,z}); }
+  const fm = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(.07,1), new THREE.MeshStandardMaterial({roughness:.6}), fl.length);
+  const palette=[[1,1,.95],[1,.82,.15],[.62,.42,1],[1,.45,.6]];
+  fl.forEach((f,j)=>{ dummy.position.set(f.x,heightAt(f.x,f.z)+R(.18,.4),f.z); dummy.rotation.set(0,0,0); dummy.scale.set(1,.5,1); dummy.updateMatrix(); fm.setMatrixAt(j,dummy.matrix); const p=palette[Math.floor(rand()*palette.length)]; fm.setColorAt(j,c.setRGB(p[0],p[1],p[2])); });
+  world1.add(fm);
+}
+  shafts.length=0;
+{
+  const mat = new THREE.MeshBasicMaterial({map:shaftTex, color:new THREE.Color(1,.82,.55), transparent:true, opacity:.13, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  for(let i=0;i<18;i++){ const z=80-i*9.5+R(-3,3), x=pathX(z)+R(-9,9);
+    const m=new THREE.Mesh(new THREE.PlaneGeometry(R(2,4.5),34), mat);
+    m.position.set(x,heightAt(x,z),z).addScaledVector(sunDir,15); world1.add(m); shafts.push(m); }
+}
+/* ---------------- motes (lysfnug) ---------------- */
+motes.splice(0, motes.length, ...moteSpots.map((s,i) => {
+  const g = new THREE.Group(); const y = heightAt(s.x,s.z)+1.3; g.position.set(s.x,y,s.z);
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(.17,2), new THREE.MeshBasicMaterial({color:new THREE.Color(4,3.2,1.5)}));
+  const halo = new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:new THREE.Color(1,.75,.3), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true}));
+  halo.scale.setScalar(2.2);
+  const sparks = []; for(let k=0;k<6;k++){ const sp=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:new THREE.Color(2,1.6,.8), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); sp.scale.setScalar(.22); g.add(sp); sparks.push(sp); }
+  const light = new THREE.PointLight(0xffc870, 7, 9, 2); light.position.y=.2;
+  g.add(core, halo, light); world1.add(g);
+  return {g, core, sparks, light, x:s.x, z:s.z, baseY:y, i};
+}));
+{
+  const cy = heightAt(CRYSTAL.x,CRYSTAL.z);
+  const stone = std('#8d8b80',{roughness:.95});
+  const ped = mesh(new THREE.CylinderGeometry(1.1,1.4,.9,12), stone, CRYSTAL.x, cy+.4, CRYSTAL.z); world1.add(ped); addCollider(CRYSTAL.x,CRYSTAL.z,1.3);
+  for(let i=0;i<9;i++){ const a=i/9*6.28, x=CRYSTAL.x+Math.cos(a)*8.5, z=CRYSTAL.z+Math.sin(a)*8.5, h=R(2.2,3.4);
+    const s=mesh(lumpy(new THREE.BoxGeometry(1,1,1,4,4,4),.12,3,i),stone,x,heightAt(x,z)+h/2-.2,z); s.scale.set(R(.9,1.2),h,R(.6,.8)); s.rotation.set(R(-.08,.08),-a,R(-.08,.08)); world1.add(s); addCollider(x,z,.6); }
+  const cm = new THREE.MeshStandardMaterial({color:'#c8f6ff', emissive:new THREE.Color('#58d6ff'), emissiveIntensity:2.2, metalness:.3, roughness:.08, transparent:true, opacity:.92});
+  const c = new THREE.Mesh(new THREE.OctahedronGeometry(.6,0), cm); c.scale.set(1,2,1); c.position.set(CRYSTAL.x, cy+2.3, CRYSTAL.z); world1.add(c);
+  const light = new THREE.PointLight(0x7fe0ff, 30, 18, 2); light.position.copy(c.position); world1.add(light);
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(4.3,48,24,0,Math.PI*2,0,Math.PI/2), new THREE.ShaderMaterial({
+    transparent:true, depthWrite:false, blending:THREE.AdditiveBlending, side:THREE.DoubleSide,
+    uniforms:{uTime:windU, uFade:{value:1}},
+    vertexShader:`varying vec3 vN; varying vec3 vV; varying float vY; void main(){ vec4 mv=modelViewMatrix*vec4(position,1.); vN=normalize(normalMatrix*normal); vV=normalize(-mv.xyz); vY=position.y; gl_Position=projectionMatrix*mv; }`,
+    fragmentShader:`uniform float uTime; uniform float uFade; varying vec3 vN; varying vec3 vV; varying float vY;
+      void main(){ float f=pow(1.-abs(dot(vN,vV)),2.2); float b=.5+.5*sin(vY*5.-uTime*2.2); vec3 c=mix(vec3(.55,.3,1.),vec3(1.,.8,.35),b)*(f*1.5+.06); gl_FragColor=vec4(c*uFade,1.); }`
+  }));
+  dome.position.set(CRYSTAL.x, cy-.1, CRYSTAL.z); world1.add(dome);
+  Object.assign(crystal, {mesh:c, light, dome, y:cy});
+}
+motes.forEach(m => { m.beam = makeBeam(new THREE.Color(1,.75,.3), .35, world1); m.beam.position.set(m.x, m.baseY-1.3, m.z); });
+crystal.beam = makeBeam(new THREE.Color(.6,.35,1), .6, world1); crystal.beam.position.set(CRYSTAL.x, crystal.y, CRYSTAL.z);
+  grassMesh.count = settings.quality==='hoj' ? grassN1 : Math.floor(grassN1*0.4);
+  rand=prevRand; grid=prevGrid; heightFn=prevH;
+}
 // wind trail for the Vindsus boost
 const trail = new THREE.Points(new THREE.BufferGeometry().setAttribute('position', new THREE.BufferAttribute(new Float32Array(40*3),3)),
   new THREE.PointsMaterial({map:glowTex, color:new THREE.Color(.6,1.4,2), size:.35, transparent:true, depthWrite:false, blending:THREE.AdditiveBlending}));
@@ -910,7 +924,7 @@ function placePlayer(x,z){ player.pos.set(x, heightAt(x,z), z); player.vx=player
 let chapter = 1;
 function enterChapter(n){
   if(n===2 && !ch2) buildChapter2();
-  if(n===3 && !ch3) buildChapter3();
+  if(n===3 && !ch3) buildChapter3(newSeed());
   if(n===4 && !ch4) buildChapter4();
   chapter = n;
   active = [null, scene, scene2, scene3, scene4][n];
@@ -931,7 +945,10 @@ function setHelp(){
     ? 'W / pil op: gå frem · A/D / pile: drej · S: baglæns · Shift: løb · Mellemrum: hop · R: vindsus · F: lysglimt · Esc: pause'
     : 'WASD / pile: gå · Shift: løb · R: vindsus · Mellemrum: hop · F: lysglimt · Træk med musen: drej · Esc: pause';
 }
-function resetGame(n=1){
+function resetGame(n=1, seed){
+  // chapters 1 and 3 get a new random layout for every new game (a saved game keeps its own seed)
+  if(n===1) buildWorld1(seed ?? newSeed());
+  if(n===3) buildChapter3(seed ?? newSeed());
   enterChapter(n);
   const s = [null, START, C2.start, C3.start, C4.start][n];
   Object.assign(state,{hearts:3, stamina:100, tired:false, magicCd:0, boost:0, boostCd:0, motes:[false,false,false,false,false], crystal:false, checkpoint:{x:s.x,z:s.z}, time:0, caught:0, saveTimer:0, recorded:0});
@@ -992,7 +1009,7 @@ const pick = a => a[Math.floor(Math.random()*a.length)];
 /* ---------------- save / load ---------------- */
 function snapshot(){
   const p = chapter===2 && c2.phase==='fly' ? [C2.mom.x, C2.mom.z] : [player.pos.x, player.pos.z];
-  return {v:1, savedAt:Date.now(), name:settings.name, chapter, hearts:state.hearts, motes:state.motes, crystal:state.crystal, checkpoint:state.checkpoint, time:state.time, caught:state.caught, recorded:state.recorded||0, p, yaw:player.yaw, camYaw:cam.yaw,
+  return {v:1, savedAt:Date.now(), name:settings.name, chapter, hearts:state.hearts, motes:state.motes, crystal:state.crystal, checkpoint:state.checkpoint, time:state.time, caught:state.caught, recorded:state.recorded||0, seed: chapter===1 ? seed1 : chapter===3 ? seed3 : null, p, yaw:player.yaw, camYaw:cam.yaw,
     c2: chapter===2 ? {phase: c2.phase==='talk' ? 'return' : c2.phase, dust:c2.dust} : null,
     c3: chapter===3 ? {phase: c3.phase==='talk' ? 'collect' : c3.phase, acorns:c3.acorns} : null,
     c4: chapter===4 ? {phase: c4.phase==='frog' ? 'done' : c4.phase, cages:c4.cages, hits:c4.hits} : null};
@@ -1007,10 +1024,11 @@ function hasSave(){ const s=load(SAVE_KEY); return s && s.v===1 ? s : null; }
 function loadGame(){
   const s = hasSave(); if(!s) { toast('Der er ikke noget gemt spil'); return false; }
   const ch = s.chapter || 1;
-  resetGame(ch);
+  const oldLayout = (ch===1||ch===3) && s.seed==null; // saved before random layouts: start over at the beginning of the chapter
+  resetGame(ch, s.seed ?? undefined);
   Object.assign(state,{hearts:s.hearts, motes:s.motes.slice(0,5), crystal:!!s.crystal, checkpoint:s.checkpoint, time:s.time||0, caught:s.caught||0, recorded:s.recorded||0});
   if(s.name) { settings.name=s.name; store(SETTINGS_KEY,settings); }
-  placePlayer(s.p[0], s.p[1]); player.yaw=s.yaw; cam.yaw=s.camYaw||0;
+  if(oldLayout){ const st = ch===1 ? START : C3.start; state.checkpoint={x:st.x,z:st.z}; } else { placePlayer(s.p[0], s.p[1]); player.yaw=s.yaw; cam.yaw=s.camYaw||0; }
   grumAway(ch===1 ? 6 : 10);
   if(ch===4 && s.c4){ if(Array.isArray(s.c4.cages) && s.c4.cages.length===3) c4.cages=s.c4.cages.slice(); c4.hits=s.c4.hits||0; c4.phase=s.c4.phase||'free'; syncCh4();
     if(c4.phase==='boss') startBoss(false); if(c4.phase==='free' && c4.cages.every(Boolean)) startBoss(false); }
@@ -1885,12 +1903,16 @@ const sunDir3 = new THREE.Vector3(-0.62, 0.34, 0.55).normalize();
 const C3 = {start:{x:0,z:90}, oak:{x:0,z:0}, squirrel:{x:0,z:6.4}, n:6};
 const c3 = {acorns:[false,false,false,false,false,false], phase:'collect'};
 let ch3 = null;
-const path3 = z => 7*Math.sin(z*.045);
+// chapter 3 layout; buildChapter3 picks new random values for every new game
+const P3 = {a:7, f:.045, p:0, hx:0, hz:0, st:[]};
+let seed3 = 0;
+const path3 = z => P3.a*Math.sin(z*P3.f+P3.p);
 function height3(x,z){
-  let h=(fbm(x*.02+30,z*.02-11)-.5)*14 + (fbm(x*.08,z*.08)-.5)*1.2;
+  let h=(fbm(x*.02+30+P3.hx,z*.02-11+P3.hz)-.5)*14 + (fbm(x*.08,z*.08)-.5)*1.2;
   const r=Math.hypot(x,z);
   h *= .12 + .88*smooth(14, 42, r);
   if(z>0) h *= .35 + .65*smooth(2, 10, Math.abs(x-path3(z)));
+  for(const c of P3.st) h *= .3 + .7*smooth(c.r, c.r+8, Math.hypot(x-c.x, z-c.z)); // flatter ground around the climbing places
   h += smooth(92, 125, Math.max(Math.abs(x),Math.abs(z)))*18;
   return h;
 }
@@ -1938,9 +1960,30 @@ function makeAcorn(){
   return g;
 }
 
-function buildChapter3(){
-  const prevGrid=grid, prevH=heightFn; grid=grids[3]; heightFn=height3;
+function buildChapter3(seed){
+  seed3 = seed;
+  if(ch3){ const keep=new Set([hero.g, grumM.g, ravenM.g, flash, guide, trail]); for(const c of [...scene3.children]) if(!keep.has(c)){ scene3.remove(c); disposeObj(c); } }
+  plats3.length=0; grids[3].clear();
+  const prevGrid=grid, prevH=heightFn, prevRand=rand; grid=grids[3]; heightFn=height3; rand=mulberry32(seed);
   const s3=scene3, o={};
+  // random layout: path, hills, and where the five climbing/hiding places are
+  P3.a=R(4,9)*(rand()<.5?-1:1); P3.f=R(.035,.055); P3.p=R(0,6.28); P3.hx=R(-60,60); P3.hz=R(-60,60); P3.st=[];
+  C3.start.x=path3(90);
+  const placed=[];
+  const okC=c=> Math.hypot(c.x,c.z)>c.r+12 && Math.max(Math.abs(c.x),Math.abs(c.z))<85 && !(c.z>-c.r && Math.abs(c.x-path3(Math.max(c.z,0)))<c.r+4) && placed.every(q=>Math.hypot(q.x-c.x,q.z-c.z)>q.r+c.r+3);
+  const along=(ax,az,th,d)=>({x:ax+Math.sin(th)*d, z:az+Math.cos(th)*d});
+  const shapes={
+    stumps:(ax,az,th)=>[{...along(ax,az,th,4.9), r:7}],
+    log:(ax,az,th)=>[0,7.2,14.4].map(d=>({...along(ax,az,th,d), r:5})),
+    rocks:(ax,az,th)=>[{...along(ax,az,th+2.7,3), r:6}],
+    pile:(ax,az)=>[{x:ax,z:az,r:4}],
+    ring:(ax,az)=>[{x:ax,z:az,r:5.5}]};
+  const names=Object.keys(shapes), sectors=[.85,2,3.15,4.3,5.45];
+  for(let i=sectors.length-1;i>0;i--){ const j=Math.floor(rand()*(i+1)); [sectors[i],sectors[j]]=[sectors[j],sectors[i]]; }
+  const ST={};
+  names.forEach((nm,i)=>{ for(let t=0;t<80;t++){ const a=sectors[i]+R(-.3,.3), r=R(26,46), ax=Math.sin(a)*r, az=Math.cos(a)*r, th=a+Math.PI/2*(rand()<.5?1:-1)+R(-.5,.5);
+    const cs=shapes[nm](ax,az,th); if(cs.every(okC) || t===79){ placed.push(...cs); ST[nm]={ax,az,th}; break; } } });
+  P3.st=placed;
   const skyM = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false,
     uniforms:{sunDir:{value:sunDir3}, fogCol:{value:FOG3.clone()}}, vertexShader:skyMat.vertexShader,
     fragmentShader:skyMat.fragmentShader.replace('vec3 top=vec3(.10,.26,.62), hor=vec3(.95,.62,.33);','vec3 top=vec3(.11,.22,.52), hor=vec3(1.,.5,.2);')});
@@ -1991,30 +2034,38 @@ function buildChapter3(){
   const stump=(x,z,h,r=.95)=>{ const y=height3(x,z); const s=mesh(new THREE.CylinderGeometry(r,r*1.15,h,16),stumpM,x,y+h/2-.1,z); s3.add(s);
     const top=mesh(new THREE.CircleGeometry(r*.96,20),ringM,x,y+h-.09,z); top.rotation.x=-Math.PI/2; s3.add(top); addPlat(x,z,r,y+h-.1); return y+h-.1; };
   o.spots=[];
-  { let top=0; const b0=height3(30,30); for(let k=0;k<5;k++){ const x=30+k*2.2, z=30-k*1.05; top=stump(x, z, b0-height3(x,z)+.85*(k+1)+.1, 1.1); } o.spots.push({x:30+4*2.2, z:30-4*1.05, y:top, hint:'Agern på den højeste træstub. Hop op ad stubbene!'}); }
+  { const {ax,az,th}=ST.stumps, pts=[0,1,2,3,4].map(k=>along(ax,az,th,k*2.44)); const b0=Math.max(...pts.map(q=>height3(q.x,q.z))); let top=0;
+    pts.forEach((q,k)=>{ top=stump(q.x, q.z, b0-height3(q.x,q.z)+.85*(k+1)+.1, 1.1); }); o.spots.push({x:pts[4].x, z:pts[4].z, y:top, hint:'Agern på den højeste træstub. Hop op ad stubbene!'}); }
   // fallen log bridge
   {
     // a fallen trunk resting on a boulder: walk up it like a ramp
-    const x0=-27.6, x1=-42, lowTop=height3(x0,32)+.35, highTop=Math.max(lowTop+2.4, height3(x1,32)+2.7);
-    const L=Math.hypot(x0-x1, highTop-lowTop), ang=Math.atan2(highTop-lowTop, x0-x1);
-    const log=mesh(new THREE.CylinderGeometry(.85,.95,L,16),bark,(x0+x1)/2,(lowTop+highTop)/2-.8,32); log.rotation.z=Math.PI/2-ang; s3.add(log);
-    const steps=Math.ceil(Math.abs(x0-x1)/.8);
-    for(let i=0;i<=steps;i++){ const f=i/steps, x=x0+(x1-x0)*f, top=lowTop+(highTop-lowTop)*f; addPlat(x,32,1.05,top,top-1.7); }
-    const bx=x1+1.2, by=height3(bx,32), bo=mesh(lumpy(new THREE.DodecahedronGeometry(1,2),.15,2.4,3),stone,bx,by+(highTop-1.6-by)/2,32); bo.scale.set(1.8,Math.max(.6,(highTop-1.6-by)/2+.3),1.6); s3.add(bo);
-    const ly=highTop-.8;
-    o.spots.push({x:-41.5, z:32, y:ly+.8, hint:'Agern for enden af den væltede træstamme. Gå op ad stammen!'});
+    const {ax,az,th}=ST.log, LEN=14.4, A=along(ax,az,th,0), B=along(ax,az,th,LEN), lowTop=height3(A.x,A.z)+.35, highTop=Math.max(lowTop+2.4, height3(B.x,B.z)+2.7);
+    const L=Math.hypot(LEN, highTop-lowTop);
+    const log=mesh(new THREE.CylinderGeometry(.85,.95,L,16),bark,(A.x+B.x)/2,(lowTop+highTop)/2-.8,(A.z+B.z)/2);
+    log.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), new THREE.Vector3(B.x-A.x, highTop-lowTop, B.z-A.z).normalize()); s3.add(log);
+    const steps=Math.ceil(LEN/.8);
+    for(let i=0;i<=steps;i++){ const f=i/steps, x=A.x+(B.x-A.x)*f, z=A.z+(B.z-A.z)*f, top=lowTop+(highTop-lowTop)*f; addPlat(x,z,1.05,top,top-1.7); }
+    const bq=along(ax,az,th,LEN+1.2), by=height3(bq.x,bq.z), bo=mesh(lumpy(new THREE.DodecahedronGeometry(1,2),.15,2.4,3),stone,bq.x,by+(highTop-1.6-by)/2,bq.z); bo.scale.set(1.8,Math.max(.6,(highTop-1.6-by)/2+.3),1.6); bo.rotation.y=th; s3.add(bo);
+    const end=along(ax,az,th,LEN-.5);
+    o.spots.push({x:end.x, z:end.z, y:highTop, hint:'Agern for enden af den væltede træstamme. Gå op ad stammen!'});
   }
   // boulder stack
   {
     const rk=(x,z,top,r)=>{ const y=height3(x,z); const b=mesh(lumpy(new THREE.DodecahedronGeometry(1,2),.15,2.4,x),stone,x,(y+top)/2-.1,z); b.scale.set(r,(top-y)/2+.2,r); s3.add(b); addPlat(x,z,r*.92,top); return top; };
-    const by=height3(-22,-40); rk(-22,-40,by+1.0,1.6); rk(-19,-42.5,by+2.0,1.5); const t=rk(-21.5,-45.5,by+3.0,1.5);
-    o.spots.push({x:-21.5, z:-45.5, y:t, hint:'Agern på toppen af de store sten. Hop!'});
+    const {ax,az,th}=ST.rocks, cs=Math.cos(th), sn=Math.sin(th), P=(ox,oz)=>({x:ax+ox*cs+oz*sn, z:az-ox*sn+oz*cs});
+    const q=[P(0,0),P(3,-2.5),P(.5,-5.5)], by=Math.max(...q.map(v=>height3(v.x,v.z)));
+    rk(q[0].x,q[0].z,by+1.0,1.6); rk(q[1].x,q[1].z,by+2.0,1.5); const t=rk(q[2].x,q[2].z,by+3.0,1.5);
+    o.spots.push({x:q[2].x, z:q[2].z, y:t, hint:'Agern på toppen af de store sten. Hop!'});
   }
   o.spots.push({x:4.4*Math.sin(.35+6*.86), z:4.4*Math.cos(.35+6*.86), y:o.oakY+7, hint:'Agern højt oppe i egetræet. Hop op ad svampene på stammen!'});
-  o.spots.push({x:26, z:-26, y:height3(26,-26), hint:'Agern gemt i en bunke blade'});
-  o.spots.push({x:-32, z:-6, y:height3(-32,-6), hint:'Agern i ringen af fluesvampe'});
-  // leaf piles (hiding places)
-  o.piles=[[26,-26],[14,40],[-12,58],[20,70],[-20,22],[38,-2],[-40,-24],[8,-44],[-8,30],[24,12],[-26,52],[44,46]].map(([x,z])=>({x,z,r:2.0}));
+  const PL={x:ST.pile.ax, z:ST.pile.az}, RG={x:ST.ring.ax, z:ST.ring.az};
+  o.spots.push({x:PL.x, z:PL.z, y:height3(PL.x,PL.z), hint:'Agern gemt i en bunke blade'});
+  o.spots.push({x:RG.x, z:RG.z, y:height3(RG.x,RG.z), hint:'Agern i ringen af fluesvampe'});
+  // leaf piles (hiding places): the acorn pile + 11 random ones
+  o.piles=[{x:PL.x, z:PL.z, r:2.0}];
+  for(let t=0; o.piles.length<12 && t<600; t++){ const x=R(-55,55), z=R(-50,80);
+    if(Math.hypot(x,z)<16 || (z>0 && Math.abs(x-path3(z))<3) || placed.some(c=>Math.hypot(x-c.x,z-c.z)<c.r+2) || o.piles.some(p=>Math.hypot(p.x-x,p.z-z)<9)) continue;
+    o.piles.push({x,z,r:2.0}); }
   {
     const list=[]; o.piles.forEach(p=>{ const y=height3(p.x,p.z); for(let k=0;k<26;k++){ const a=rand()*6.28, d=Math.sqrt(rand())*1.9; list.push([p.x+Math.cos(a)*d, y+R(.1,.7)*(1-d/2.4), p.z+Math.sin(a)*d]); } });
     const m=new THREE.InstancedMesh(lumpy(new THREE.IcosahedronGeometry(1,2),.25,6), seeThrough(new THREE.MeshStandardMaterial({roughness:.95})), list.length);
@@ -2023,7 +2074,7 @@ function buildChapter3(){
     m.castShadow=true; m.receiveShadow=true; s3.add(m);
   }
   // mushroom ring
-  { const cap=std('#c4261c',{roughness:.45}), stem=std('#efe6d2'); for(let i=0;i<11;i++){ const a=i/11*6.28, x=-32+Math.cos(a)*3.2, z=-6+Math.sin(a)*3.2, y=height3(x,z), s=R(1.4,2.2);
+  { const cap=std('#c4261c',{roughness:.45}), stem=std('#efe6d2'); for(let i=0;i<11;i++){ const a=i/11*6.28, x=RG.x+Math.cos(a)*3.2, z=RG.z+Math.sin(a)*3.2, y=height3(x,z), s=R(1.4,2.2);
     s3.add(mesh(new THREE.CylinderGeometry(.05*s,.07*s,.3*s,8),stem,x,y+.15*s,z)); const c=mesh(new THREE.SphereGeometry(.17*s,14,8,0,Math.PI*2,0,Math.PI/2),cap,x,y+.28*s,z); c.scale.y=.75; s3.add(c); } }
   // autumn forest
   {
@@ -2033,7 +2084,7 @@ function buildChapter3(){
       if(r<20) continue; if(z>0 && Math.abs(x-path3(z))<6) continue;
       if(o.spots.some(s=>Math.hypot(x-s.x,z-s.z)<5) || o.piles.some(p=>Math.hypot(x-p.x,z-p.z)<3.5)) continue;
       if(plats3.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+2.5)) continue;
-      if(x>-44 && x<-26 && Math.abs(z-32)<4) continue;
+      if(placed.some(c=>Math.hypot(x-c.x,z-c.z)<c.r-1)) continue;
       const pine=rand()<.25, t={x,z,y:height3(x,z),pine,h:pine?R(10,16):R(7,11),s:R(.85,1.35),lean:R(-.06,.06),rot:rand()*6.28};
       list.push(t); addCollider(x,z,.42*t.s+.12);
     }
@@ -2059,7 +2110,7 @@ function buildChapter3(){
   // the squirrel
   o.sq=makeSquirrel(); o.sq.g.position.set(C3.squirrel.x, height3(C3.squirrel.x,C3.squirrel.z), C3.squirrel.z); s3.add(o.sq.g); addCollider(C3.squirrel.x, C3.squirrel.z, .6);
   o.sqBeam=makeBeam(new THREE.Color(.5,1,.4),.5,s3); o.sqBeam.position.copy(o.sq.g.position); o.sqBeam.visible=false;
-  grid=prevGrid; heightFn=prevH;
+  grid=prevGrid; heightFn=prevH; rand=prevRand;
   ch3=o;
 }
 
@@ -2453,6 +2504,7 @@ addEventListener('resize', onResize);
 /* ---------------- boot ---------------- */
 applyQuality();
 $('nameIn').value = settings.name;
+buildWorld1(newSeed());
 placePlayer(START.x, START.z); grumAway(9999);
 renderHUD(); updateSaveInfo();
 state.mode='menu'; show('menu');
