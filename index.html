@@ -154,7 +154,7 @@ input{font:600 18px Nunito,sans-serif;padding:10px 14px;border-radius:12px;borde
     <label class="name">Din troldmands navn<input id="nameIn" maxlength="16" autocomplete="off"></label>
     <button class="big" data-act="new" id="newBtn">Nyt spil</button>
     <button class="alt" data-act="continue" id="contBtn" hidden>Fortsæt gemt spil</button>
-    <div class="row"><button class="alt" data-act="ch1">Kapitel 1: Den mørke skov</button><button class="alt" data-act="ch2">Kapitel 2: Tranen over søen</button><button class="alt" data-act="ch3">Kapitel 3: Egernets magiske gren</button><button class="alt" data-act="ch4">Kapitel 4: Grumbolds tårn</button></div>
+    <div class="row"><button class="alt" data-act="ch1">Kapitel 1: Den mørke skov</button><button class="alt" data-act="ch2">Kapitel 2: Tranen over søen</button><button class="alt" data-act="ch3">Kapitel 3: Egernets magiske gren</button><button class="alt" data-act="ch4">Kapitel 4: Grumbolds tårn</button><button class="alt" data-act="ch5">Kapitel 5: Den lilla diamant</button></div>
     <div class="row"><button class="alt" data-act="help">Sådan spiller du</button><button class="alt" data-act="recs">Rekorder</button><button class="alt" data-act="opts">Indstillinger</button></div>
   </div>
 </div>
@@ -296,7 +296,7 @@ const smooth = (a,b,t) => { t = Math.min(1, Math.max(0, (t-a)/(b-a))); return t*
 
 /* ---------------- world shape ---------------- */
 // chapter 1 path shape; buildWorld1 picks new random values for every new game
-const P1 = {a1:16, f1:.026, p1:0, a2:7, f2:.067, p2:1.3, hx:0, hz:0};
+const P1 = {a1:16, f1:.026, p1:0, a2:7, f2:.067, p2:1.3, hx:0, hz:0, hamp:16};
 const pathX = z => P1.a1*Math.sin(z*P1.f1+P1.p1) + P1.a2*Math.sin(z*P1.f2+P1.p2);
 const pathDist = (x,z) => Math.abs(x - pathX(z));
 const START = {x:0, z:84};
@@ -305,7 +305,7 @@ let LIMIT = 100;
 let heightFn = (x,z) => height1(x,z);
 const heightAt = (x,z) => heightFn(x,z);
 function height1(x,z){
-  let h = (fbm(x*0.018+10+P1.hx, z*0.018-4+P1.hz) - .5)*16 + (fbm(x*0.09, z*0.09) - .5)*1.3;
+  let h = (fbm(x*0.018+10+P1.hx, z*0.018-4+P1.hz) - .5)*P1.hamp + (fbm(x*0.09, z*0.09) - .5)*1.3;
   h *= 0.3 + 0.7*smooth(2, 12, pathDist(x,z));
   const dc = Math.hypot(x-CRYSTAL.x, z-CRYSTAL.z);
   h *= 0.15 + 0.85*smooth(9, 22, dc);
@@ -334,7 +334,7 @@ sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, {left:-42, right:42, top:42, bottom:-42, near:1, far:220});
 sun.shadow.bias = -0.0006; sun.shadow.normalBias = 0.04;
 scene.add(sun, sun.target);
-scene.add(new THREE.HemisphereLight(0xbfd6ff, 0x4a4524, 1.15));
+const hemi1 = new THREE.HemisphereLight(0xbfd6ff, 0x4a4524, 1.15); scene.add(hemi1);
 
 let composer = null, bloom = null;
 function setupComposer(){
@@ -356,8 +356,8 @@ function applyQuality(){
   renderer.setPixelRatio(Math.min(devicePixelRatio, hi ? 1.6 : 1));
   renderer.shadowMap.enabled = hi;
   sun.castShadow = hi;
-  for(const o of [ch2, ch3, ch4]) if(o){ o.sun.castShadow = hi; o.grass.count = hi ? o.grassN : Math.floor(o.grassN*0.4); }
-  for(const sc of [scene, scene2, scene3, scene4]) sc.traverse(o => { if(o.material){ (Array.isArray(o.material)?o.material:[o.material]).forEach(m => m.needsUpdate = true); } });
+  for(const o of [ch2, ch3, ch4, ch5]) if(o){ o.sun.castShadow = hi; if(o.grass) o.grass.count = hi ? o.grassN : Math.floor(o.grassN*0.4); }
+  for(const sc of [scene, scene2, scene3, scene4, scene5]) sc.traverse(o => { if(o.material){ (Array.isArray(o.material)?o.material:[o.material]).forEach(m => m.needsUpdate = true); } });
   if(hi){ setupComposer(); } else { composer = null; renderPass = null; }
   if(grassMesh) grassMesh.count = hi ? grassN1 : Math.floor(grassN1*0.4);
   onResize();
@@ -397,6 +397,31 @@ const skyMat = new THREE.ShaderMaterial({
 });
 renderer.setClearColor(FOG);
 const sky = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 16), skyMat);
+/* time of day: every new random layout of chapter 1 and 3 also gets its own light, sky and fog */
+const MOODS1 = [
+  {name:'Gyldent eftermiddagslys', fog:'#a9b08a', dens:.0145, sun:0xffd8a8, si:3.4, dir:[-.55,.42,-.72], hemi:[0xbfd6ff,0x4a4524,1.15], top:[.10,.26,.62], hor:[.95,.62,.33], shaft:1},
+  {name:'Morgentåge', fog:'#b4c3c2', dens:.026, sun:0xfff1dc, si:2.6, dir:[.55,.3,-.75], hemi:[0xdde8ff,0x4a5a44,1.35], top:[.38,.55,.78], hor:[.95,.86,.76], shaft:1.3},
+  {name:'Solnedgang', fog:'#c8876a', dens:.016, sun:0xff9257, si:3.2, dir:[.75,.14,.6], hemi:[0xffc0a0,0x4a3020,1.0], top:[.16,.16,.48], hor:[1,.42,.2], shaft:1.2},
+  {name:'Måneskin', fog:'#3a4868', dens:.017, sun:0xa8c0ff, si:1.8, dir:[-.4,.5,.75], hemi:[0x8494d8,0x22222f,1.0], top:[.02,.04,.14], hor:[.17,.21,.4], shaft:0}];
+const MOODS3 = [
+  {name:'Gylden efterårsaften', fog:'#c79f78', dens:.0105, sun:0xffb878, si:3.3, dir:[-.62,.34,.55], hemi:[0xc8d4ff,0x5a3a1a,1.0], top:[.11,.22,.52], hor:[1,.5,.2]},
+  {name:'Klar efterårsmorgen', fog:'#c4c3b4', dens:.009, sun:0xfff0d8, si:3.0, dir:[.5,.45,-.6], hemi:[0xdfe8ff,0x5a4a2a,1.15], top:[.2,.42,.78], hor:[.95,.82,.62]},
+  {name:'Efterårståge', fog:'#a9a59b', dens:.022, sun:0xffe2c0, si:2.3, dir:[.3,.5,.7], hemi:[0xd0d4dc,0x4a3a2a,1.3], top:[.45,.5,.58], hor:[.82,.78,.72]},
+  {name:'Skumring', fog:'#7a5a7c', dens:.013, sun:0xff8a70, si:2.5, dir:[-.7,.13,-.6], hemi:[0x9a8ad0,0x3a2a2a,.95], top:[.08,.08,.3], hor:[.95,.42,.4]}];
+let mood1 = MOODS1[0], mood3 = MOODS3[0];
+function applyMood(m, sc, fogColor, dirVec, sunLight, hemiLight, skyMesh){
+  fogColor.set(m.fog); sc.fog.color.copy(fogColor); sc.fog.density = m.dens;
+  dirVec.set(m.dir[0], m.dir[1], m.dir[2]).normalize();
+  sunLight.color.set(m.sun); sunLight.intensity = m.si;
+  hemiLight.color.set(m.hemi[0]); hemiLight.groundColor.set(m.hemi[1]); hemiLight.intensity = m.hemi[2];
+  const v = a => a.map(x => x.toFixed(3)).join(',');
+  const old = skyMesh.material;
+  skyMesh.material = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false,
+    uniforms:{sunDir:{value:dirVec}, fogCol:{value:fogColor.clone()}}, vertexShader:skyMat.vertexShader,
+    fragmentShader:skyMat.fragmentShader.replace('vec3 top=vec3(.10,.26,.62), hor=vec3(.95,.62,.33);', `vec3 top=vec3(${v(m.top)}), hor=vec3(${v(m.hor)});`)});
+  if(old !== skyMat) old.dispose();
+  if(active === sc) renderer.setClearColor(fogColor);
+}
 sky.frustumCulled = false; scene.add(sky);
 
 /* ---------------- helpers ---------------- */
@@ -438,7 +463,7 @@ function seeThrough(mat){
   return mat;
 }
 // collision grid
-const CELL=6, grids={1:new Map(), 2:new Map(), 3:new Map(), 4:new Map()};
+const CELL=6, grids={1:new Map(), 2:new Map(), 3:new Map(), 4:new Map(), 5:new Map()};
 let grid=grids[1];
 const key=(ix,iz)=>ix*1000+iz;
 function addCollider(x,z,r){ const k=key(Math.floor(x/CELL),Math.floor(z/CELL)); if(!grid.has(k)) grid.set(k,[]); grid.get(k).push({x,z,r}); }
@@ -453,7 +478,7 @@ const moteSpots = [], bushes = [], trees = [], shafts = [], motes = [], crystal 
 let world1 = null, seed1 = 0;
 const keepClear = (x,z,r) => moteSpots.some(m=>Math.hypot(x-m.x,z-m.z)<r) || bushes.some(b=>Math.hypot(x-b.x,z-b.z)<r) || Math.hypot(x-CRYSTAL.x,z-CRYSTAL.z)<18 || Math.hypot(x-START.x,z-START.z)<9;
 
-function buildForest(target, trees, detail, fall=false){
+function buildForest(target, trees, detail, fall=false, autumnShare=.12){
   const trunkGeo = lumpy(new THREE.CylinderGeometry(.22,.4,1,9,6).translate(0,.5,0), .0, 1);
   const trunkMat = seeThrough(new THREE.MeshStandardMaterial({color:'#7a6050', map:barkTex, roughness:.95}));
   const trunks = new THREE.InstancedMesh(trunkGeo, trunkMat, trees.length);
@@ -469,7 +494,7 @@ function buildForest(target, trees, detail, fall=false){
     if(t.pine){
       for(let k=0;k<4;k++){ const r=(1-k*.2)*R(2.2,2.9)*t.s; pineList.push({x:t.x, y:t.y+t.h*(.22+k*.18), z:t.z, r, h:t.h*.36, rot:rand()*6, c:col.setRGB(R(.012,.025),R(.045,.075),R(.02,.035)).clone()}); }
     } else {
-      const autumn = rand() < (fall ? .88 : .12);
+      const autumn = rand() < (fall ? .88 : autumnShare);
       const fallCols = [[.55,.16,.02],[.6,.32,.02],[.5,.06,.02],[.62,.45,.04],[.35,.22,.03]];
       const base = autumn ? (fall ? fallCols[Math.floor(rand()*fallCols.length)] : [R(.25,.45),R(.15,.25),.02]) : [R(.03,.07),R(.09,.16),R(.015,.03)];
       for(let k=0;k<6;k++){ const a=rand()*6.28, rr=R(.6,1.9)*t.s; const s=R(1.5,2.4)*t.s;
@@ -673,8 +698,10 @@ function buildWorld1(seed){
   if(world1){ scene.remove(world1); disposeObj(world1); }
   world1 = new THREE.Group(); scene.add(world1);
   const prevRand=rand, prevGrid=grid, prevH=heightFn; rand=mulberry32(seed); grid=grids[1]; grid.clear(); heightFn=height1;
-  P1.a1=R(11,18)*(rand()<.5?-1:1); P1.f1=R(.02,.031); P1.p1=R(0,6.28); P1.a2=R(4,8)*(rand()<.5?-1:1); P1.f2=R(.05,.075); P1.p2=R(0,6.28); P1.hx=R(-60,60); P1.hz=R(-60,60);
+  P1.a1=R(11,18)*(rand()<.5?-1:1); P1.f1=R(.02,.031); P1.p1=R(0,6.28); P1.a2=R(4,8)*(rand()<.5?-1:1); P1.f2=R(.05,.075); P1.p2=R(0,6.28); P1.hx=R(-60,60); P1.hz=R(-60,60); P1.hamp=R(9,24);
   START.x=pathX(84); CRYSTAL.x=pathX(-86);
+  mood1 = MOODS1[Math.floor(rand()*MOODS1.length)]; applyMood(mood1, scene, FOG, sunDir, sun, hemi1, sky);
+  const pineMix = R(.15,.8), autumnMix = R(.03,.5);
 /* ---------------- terrain ---------------- */
 {
   const SIZE=280, SEG=220;
@@ -695,7 +722,7 @@ function buildWorld1(seed){
   m.receiveShadow = true; world1.add(m);
 }
   /* placement plan */
-  moteSpots.length=0; MOTE_Z.forEach(z0 => { const z=z0+R(-5,5), side=rand()<.5?-1:1; moteSpots.push({x:pathX(z)+side*R(9,17), z}); });
+  moteSpots.length=0; MOTE_Z.forEach(z0 => { const z=z0+R(-5,5), side=rand()<.5?-1:1; moteSpots.push({x:pathX(z)+side*R(9,24), z}); });
   bushes.length=0;
 for(let z=76; z>-74; z-=R(7,11)){
   const side = rand()<.5 ? -1 : 1;
@@ -712,11 +739,11 @@ for(let i=0;i<10;i++){ const z=R(-80,80); bushes.push({x:pathX(z)+(rand()<.5?-1:
     if(pathDist(x,z) < 5 + rand()*4) continue;
     if(keepClear(x,z,3.2)) continue;
     if(trees.some(t=>Math.abs(t.x-x)<2.8 && Math.abs(t.z-z)<2.8)) continue;
-    const pine = rand() < .45;
+    const pine = rand() < pineMix;
     const t = {x, z, y:heightAt(x,z), pine, h: pine ? R(10,17) : R(6.5,10.5), s:R(.8,1.35), lean:R(-.06,.06), rot:rand()*6.28};
     trees.push(t); addCollider(x, z, .42*t.s + .12);
   }
-  buildForest(world1, trees, 3);
+  buildForest(world1, trees, 3, false, autumnMix);
 }
 /* ---------------- bushes (hiding places) ---------------- */
 {
@@ -778,7 +805,7 @@ for(let i=0;i<10;i++){ const z=R(-80,80); bushes.push({x:pathX(z)+(rand()<.5?-1:
 }
   shafts.length=0;
 {
-  const mat = new THREE.MeshBasicMaterial({map:shaftTex, color:new THREE.Color(1,.82,.55), transparent:true, opacity:.13, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
+  const mat = new THREE.MeshBasicMaterial({map:shaftTex, color:new THREE.Color(1,.82,.55), transparent:true, opacity:.13*mood1.shaft, blending:THREE.AdditiveBlending, depthWrite:false, side:THREE.DoubleSide});
   for(let i=0;i<18;i++){ const z=80-i*9.5+R(-3,3), x=pathX(z)+R(-9,9);
     const m=new THREE.Mesh(new THREE.PlaneGeometry(R(2,4.5),34), mat);
     m.position.set(x,heightAt(x,z),z).addScaledVector(sunDir,15); world1.add(m); shafts.push(m); }
@@ -926,15 +953,17 @@ function enterChapter(n){
   if(n===2 && !ch2) buildChapter2();
   if(n===3 && !ch3) buildChapter3(newSeed());
   if(n===4 && !ch4) buildChapter4();
+  if(n===5 && !ch5) buildChapter5();
+  if(ch5 && n!==5 && ch5.diamond.parent===hero.g) scene5.add(ch5.diamond);
   chapter = n;
-  active = [null, scene, scene2, scene3, scene4][n];
-  heightFn = [null, height1, height2, height3, height4][n];
+  active = [null, scene, scene2, scene3, scene4, scene5][n];
+  heightFn = [null, height1, height2, height3, height4, height5][n];
   grid = grids[n];
-  LIMIT = [0, 100, 150, 112, 46][n];
+  LIMIT = [0, 100, 150, 112, 46, 14][n];
   for(const o of [hero.g, grumM.g, ravenM.g, flash, guide, trail]) active.add(o);
   hero.g.rotation.set(0,0,0); hero.legs.forEach(l=>l.rotation.set(0,0,0));
   if(renderPass) renderPass.scene = active;
-  renderer.setClearColor([null, FOG, FOG2, FOG3, FOG4][n]); hero.g.visible=true; grumM.g.scale.setScalar(1);
+  renderer.setClearColor([null, FOG, FOG2, FOG3, FOG4, FOG5][n]); hero.g.visible=true; grumM.g.scale.setScalar(1);
   camera.fov = 58; camera.updateProjectionMatrix();
   $('stamBar').hidden = false;
   setHelp();
@@ -950,13 +979,14 @@ function resetGame(n=1, seed){
   if(n===1) buildWorld1(seed ?? newSeed());
   if(n===3) buildChapter3(seed ?? newSeed());
   enterChapter(n);
-  const s = [null, START, C2.start, C3.start, C4.start][n];
+  const s = [null, START, C2.start, C3.start, C4.start, C5.start][n];
   Object.assign(state,{hearts:3, stamina:100, tired:false, magicCd:0, boost:0, boostCd:0, motes:[false,false,false,false,false], crystal:false, checkpoint:{x:s.x,z:s.z}, time:0, caught:0, saveTimer:0, recorded:0});
   if(n===2) resetCh2();
   if(n===3) resetCh3();
   if(n===4) resetCh4();
+  if(n===5) resetCh5();
   placePlayer(s.x, s.z); player.yaw=Math.PI; cam.yaw=0; cam.pitch=.32; cam.dist=6.5;
-  grumAway([0,7,16,12,8][n]); raven.cd=6;
+  grumAway([0,7,16,12,8,9999][n]); raven.cd=6;
   syncWorld();
 }
 function syncWorld(){
@@ -995,6 +1025,7 @@ function renderHUD(){
   else if(chapter===4) $('motes').innerHTML = c4.phase==='free'
       ? c4.cages.map(m=>`<b class="${m?'on':''}"></b>`).join('') + `<span>${c4.cages.filter(Boolean).length}/3 dyr befriet</span>`
       : `<span>Grumbold</span>` + [0,1,2].map(i=>`<b class="boss ${i<C4.hits-c4.hits?'on':''}"></b>`).join('');
+  else if(chapter===5) $('motes').innerHTML = c5.phase==='climb' ? `<b class="boss"></b><span>Find den lilla diamant</span>` : `<b class="boss on"></b><span>Du har diamanten! Løb ud!</span>`;
   else if(chapter===3) $('motes').innerHTML = c3.acorns.map(m=>`<b class="${m?'on acorn':'acorn'}"></b>`).join('') + `<span>${c3.acorns.filter(Boolean).length}/${C3.n} agern</span>`;
   else if(c2.phase==='fly'){ const n=c2.dust.filter(Boolean).length; $('motes').innerHTML = `<span>Stjernestøv ${n}/${C2.dust}</span><div class="bar${n>=C2.dust?' full':''}" id="dustBar"><i style="width:${Math.min(100,n/C2.dust*100)}%"></i></div>`; }
   else $('motes').innerHTML = `<span>${c2.phase==='find' ? 'Tranens unge er væk' : 'Ungen følger dig'}</span>`;
@@ -1012,7 +1043,8 @@ function snapshot(){
   return {v:1, savedAt:Date.now(), name:settings.name, chapter, hearts:state.hearts, motes:state.motes, crystal:state.crystal, checkpoint:state.checkpoint, time:state.time, caught:state.caught, recorded:state.recorded||0, seed: chapter===1 ? seed1 : chapter===3 ? seed3 : null, p, yaw:player.yaw, camYaw:cam.yaw,
     c2: chapter===2 ? {phase: c2.phase==='talk' ? 'return' : c2.phase, dust:c2.dust} : null,
     c3: chapter===3 ? {phase: c3.phase==='talk' ? 'collect' : c3.phase, acorns:c3.acorns} : null,
-    c4: chapter===4 ? {phase: c4.phase==='frog' ? 'done' : c4.phase, cages:c4.cages, hits:c4.hits} : null};
+    c4: chapter===4 ? {phase: c4.phase==='frog' ? 'done' : c4.phase, cages:c4.cages, hits:c4.hits} : null,
+    c5: chapter===5 ? {phase:c5.phase, cp:c5.cp} : null};
 }
 function saveGame(show){
   if(state.mode==='menu'||state.mode==='loading') return;
@@ -1032,6 +1064,7 @@ function loadGame(){
   grumAway(ch===1 ? 6 : 10);
   if(ch===4 && s.c4){ if(Array.isArray(s.c4.cages) && s.c4.cages.length===3) c4.cages=s.c4.cages.slice(); c4.hits=s.c4.hits||0; c4.phase=s.c4.phase||'free'; syncCh4();
     if(c4.phase==='boss') startBoss(false); if(c4.phase==='free' && c4.cages.every(Boolean)) startBoss(false); }
+  if(ch===5 && s.c5){ c5.phase=s.c5.phase||'climb'; c5.cp=s.c5.cp||null; syncCh5(); if(c5.cp){ player.pos.set(c5.cp.x,c5.cp.y,c5.cp.z); state.checkpoint={x:c5.cp.x,z:c5.cp.z,y:c5.cp.y}; } else placePlayer(C5.start.x,C5.start.z); }
   if(ch===3 && s.c3){ c3.phase=s.c3.phase; if(Array.isArray(s.c3.acorns) && s.c3.acorns.length===C3.n) c3.acorns=s.c3.acorns.slice(); syncCh3(); }
   if(ch===2 && s.c2){ c2.phase = s.c2.phase; if(Array.isArray(s.c2.dust) && s.c2.dust.length===c2.dust.length) c2.dust = s.c2.dust.slice(); if(c2.phase==='fly' || c2.phase==='done') startFlight(); }
   syncWorld();
@@ -1042,12 +1075,12 @@ function updateSaveInfo(){
   const s=hasSave();
   $('saveInfo').textContent = s ? `Sidst gemt ${fmtTime(s.savedAt)}. Spillet gemmes også af sig selv.` : 'Spillet gemmes af sig selv, når du holder pause.';
   $('contBtn').hidden = !s;
-  if(s) $('contBtn').textContent = (s.chapter===4) ? 'Fortsæt gemt spil (kapitel 4)' : (s.chapter===3) ? `Fortsæt gemt spil (kapitel 3, ${(s.c3?.acorns||[]).filter(Boolean).length}/${C3.n} agern)` : (s.chapter===2) ? 'Fortsæt gemt spil (kapitel 2)' : `Fortsæt gemt spil (kapitel 1, ${s.motes.filter(Boolean).length}/5 lysfnug)`;
+  if(s) $('contBtn').textContent = (s.chapter===5) ? 'Fortsæt gemt spil (kapitel 5)' : (s.chapter===4) ? 'Fortsæt gemt spil (kapitel 4)' : (s.chapter===3) ? `Fortsæt gemt spil (kapitel 3, ${(s.c3?.acorns||[]).filter(Boolean).length}/${C3.n} agern)` : (s.chapter===2) ? 'Fortsæt gemt spil (kapitel 2)' : `Fortsæt gemt spil (kapitel 1, ${s.motes.filter(Boolean).length}/5 lysfnug)`;
 }
 
 /* ---------------- records ---------------- */
 const RECORD_KEY = 'lysstaven-rekorder';
-const CH_NAMES = {1:'Kapitel 1: Den mørke skov', 2:'Kapitel 2: Tranen over søen', 3:'Kapitel 3: Egernets magiske gren', 4:'Kapitel 4: Grumbolds tårn'};
+const CH_NAMES = {1:'Kapitel 1: Den mørke skov', 2:'Kapitel 2: Tranen over søen', 3:'Kapitel 3: Egernets magiske gren', 4:'Kapitel 4: Grumbolds tårn', 5:'Kapitel 5: Den lilla diamant'};
 const fmtDur = t => { const m=Math.floor(t/60), s=Math.floor(t%60); return `${m}:${String(s).padStart(2,'0')}`; };
 function getRecords(){ const r=load(RECORD_KEY); return (r && typeof r==='object') ? r : {}; }
 function addRecord(n){
@@ -1061,7 +1094,7 @@ function recHtml(n, mark, max=5){
   if(!list.length) return '<div class="none">Ingen tider endnu</div>';
   return '<ol>'+list.map(e=>{ const li=document.createElement('li'); li.className=e.at===mark?'me':''; li.textContent=e.name; const sp=document.createElement('span'); sp.textContent=`${fmtDur(e.time)}${e.caught?` · fanget ${e.caught}`:''}`; li.append(sp); return li.outerHTML; }).join('')+'</ol>';
 }
-function renderRecords(){ $('recList').innerHTML = [1,2,3,4].map(n=>`<h3>${CH_NAMES[n]}</h3>`+recHtml(n)).join(''); }
+function renderRecords(){ $('recList').innerHTML = [1,2,3,4,5].map(n=>`<h3>${CH_NAMES[n]}</h3>`+recHtml(n)).join(''); }
 
 /* ---------------- screens ---------------- */
 const screens = ['recScr','menu','introScr','helpScr','optsScr','pauseScr','caughtScr','wonScr','talkScr'];
@@ -1087,7 +1120,12 @@ const INTRO = {
       'Bliv stående ved buret, til den gyldne ring lyser helt op. Så åbner Lysstaven buret.',
       'Når alle dyr er fri, kommer Grumbold og kaster med trylledrik. Løb væk fra de grønne cirkler!',
       'Når Grumbold bliver svimmel, så løb hen og brug Lysstaven (Lysglimt). Ram ham 3 gange, så har du vundet!'],
-    note:'Det er nat i Grumbolds borg. Gem dig i de mørke buske, hvis han kommer efter dig.'}
+    note:'Det er nat i Grumbolds borg. Gem dig i de mørke buske, hvis han kommer efter dig.'},
+  5:{chap:'Kapitel 5 · Den lilla diamant', steps:[
+      'Grumbold er blevet til en frø, så nu kan du snige dig ind i hans tårn. Øverst oppe ligger hans lilla diamant.',
+      'Gå op ad trappen langs muren. Nogle steder mangler et trin, så må du hoppe (mellemrum). De lilla afsatser husker, hvor langt du er nået.',
+      'Tag diamanten, og skynd dig ned og ud af døren nederst i tårnet!'],
+    note:'Grumbolds ravne vogter tårnet. Når en ravn skriger og stirrer på dig, så dykker den. Løb til siden, eller skræm den væk med Lysglimt (F).'}
 };
 function fillIntro(n){
   const d = INTRO[n];
@@ -1111,15 +1149,15 @@ function setMode(m){
   else if(AC && m==='paused') AC.suspend();
 }
 function startNew(n=1){ initAudio(); settings.name = ($('nameIn').value.trim() || settings.name || 'Pip'); store(SETTINGS_KEY,settings); resetGame(n); state.mode='intro'; fillIntro(n); show('introScr'); }
-function go(){ setMode('play'); toast([null, `Løb, ${settings.name}! Følg den gyldne pil.`, 'Tranens unge er væk! Følg pilen og lyt efter pip.', 'Find egernets 6 agern! Følg pilen.', 'Befri dyrene! Følg pilen.'][chapter], 3.5); saveGame(false); }
+function go(){ setMode('play'); toast([null, `Ny skov: ${mood1.name}. Løb, ${settings.name}! Følg den gyldne pil.`, 'Tranens unge er væk! Følg pilen og lyt efter pip.', `Ny skov: ${mood3.name}. Find egernets 6 agern! Følg pilen.`, 'Befri dyrene! Følg pilen.', 'Snig dig op ad trappen til diamanten!'][chapter], 3.5); saveGame(false); }
 function pause(){ if(state.mode!=='play') return; saveGame(false); setMode('paused'); backTo='pauseScr'; show('pauseScr'); $('hud').hidden=false; updateSaveInfo(); }
 function resume(){ if(state.mode!=='paused') return; setMode('play'); }
 function goHome(){ if(state.mode==='paused') saveGame(false); state.mode='menu'; backTo='menu'; $('hud').hidden=true; updateSaveInfo(); $('nameIn').value=settings.name; show('menu'); if(AC&&AC.state==='suspended') AC.resume(); enterChapter(1); grumAway(9999); placePlayer(START.x,START.z); player.yaw=Math.PI; }
 document.addEventListener('click', e=>{
   const b = e.target.closest('[data-act]'); if(!b) return;
   const a = b.dataset.act;
-  if(a==='new' || a==='ch1' || a==='ch2' || a==='ch3' || a==='ch4' || a==='again'){
-    const n = a==='ch2' ? 2 : a==='ch3' ? 3 : a==='ch4' ? 4 : a==='again' ? chapter : 1;
+  if(a==='new' || a==='ch1' || a==='ch2' || a==='ch3' || a==='ch4' || a==='ch5' || a==='again'){
+    const n = a==='ch2' ? 2 : a==='ch3' ? 3 : a==='ch4' ? 4 : a==='ch5' ? 5 : a==='again' ? chapter : 1;
     if(state.mode==='menu' && hasSave() && b.dataset.armed!=='1'){
       const old=b.textContent; b.dataset.armed='1'; b.textContent='Sikker? Dit gemte spil bliver overskrevet';
       setTimeout(()=>{ b.textContent=old; b.dataset.armed=''; },3000); return;
@@ -1127,7 +1165,7 @@ document.addEventListener('click', e=>{
     b.dataset.armed=''; startNew(n);
   }
   if(a==='talk'){ const f=talkAction; talkAction=null; setMode('play'); if(f) f(); }
-  if(a==='continue'){ initAudio(); if(loadGame()){ setMode('play'); toast(`Velkommen tilbage, ${settings.name}!`); if(chapter===1 && state.crystal) win(); if(chapter===2 && c2.phase==='done') winCh2(); if(chapter===3 && c3.phase==='done') winCh3(); if(chapter===4 && c4.phase==='done') winCh4(); } }
+  if(a==='continue'){ initAudio(); if(loadGame()){ setMode('play'); toast(`Velkommen tilbage, ${settings.name}!`); if(chapter===1 && state.crystal) win(); if(chapter===2 && c2.phase==='done') winCh2(); if(chapter===3 && c3.phase==='done') winCh3(); if(chapter===4 && c4.phase==='done') winCh4(); if(chapter===5 && c5.phase==='done') winCh5(); } }
   if(a==='help'){ show('helpScr'); }
   if(a==='recs'){ renderRecords(); show('recScr'); }
   if(a==='recClear'){ if(b.dataset.armed!=='1'){ const old=b.textContent; b.dataset.armed='1'; b.textContent='Sikker? Tryk igen for at slette'; setTimeout(()=>{ b.textContent=old; b.dataset.armed=''; },3000); return; } b.dataset.armed=''; b.textContent='Slet alle rekorder'; store(RECORD_KEY,{}); renderRecords(); }
@@ -1214,6 +1252,7 @@ function castSpell(){
     else if(d<12 && grum.speakCd<=0){ say('Grumbold','Hehehe! Det virker ikke, når jeg er frisk!'); grum.speakCd=4; }
     return;
   }
+  if(chapter===5){ scareRavens5(); return; }
   if(chapter===4 && c4.phase!=='free') return;
   if(d < 10){ grum.stun = 4.5; grum.mode='stunned'; grumM.stars.visible=true; say('Grumbold', pick(['Argh! Mine øjne!','Det lys! Jeg kan ikke se noget!','Uhh… alt drejer rundt…'])); }
   if(raven.pos.distanceTo(player.pos) < 16 && ravenM.g.visible){ raven.mode='scared'; raven.timer=7; raven.heading=Math.atan2(raven.pos.x-player.pos.x, raven.pos.z-player.pos.z); }
@@ -1226,7 +1265,7 @@ function caught(){
   else $('caughtTxt').textContent = `Men ${settings.name} vrider sig fri af nettet! Du har ${state.hearts} ${state.hearts===1?'hjerte':'hjerter'} tilbage.`;
   show('caughtScr');
 }
-function respawn(){ placePlayer(state.checkpoint.x, state.checkpoint.z); grumAway(8); if(chapter===4){ clearBottles(); hero.g.visible=true; if(c4.phase==='boss') startBoss(false); } renderHUD(); setMode('play'); toast('Skynd dig væk!'); saveGame(false); }
+function respawn(){ placePlayer(state.checkpoint.x, state.checkpoint.z); if(chapter===5){ player.pos.y=state.checkpoint.y||0; ravensCalm(); c5.inv=1.5; } grumAway(8); if(chapter===4){ clearBottles(); hero.g.visible=true; if(c4.phase==='boss') startBoss(false); } renderHUD(); setMode('play'); toast('Skynd dig væk!'); saveGame(false); }
 function win(){
   state.crystal=true; crystal.mesh.visible=false; sfx.win(); saveGame(false);
   showWon(1, 'Kapitel 1 klaret!', `${settings.name} fandt krystallen til Lysstaven! Grumbold flygter brummende ind i skoven.`, 'Næste kapitel: Tranen over søen.');
@@ -1238,8 +1277,8 @@ function winCh2(){
 function showWon(n, title, text, note){
   state.mode='won'; $('hud').hidden=true;
   $('wonTitle').textContent=title; $('wonTxt').textContent=text; $('wonNote').textContent=note;
-  $('nextBtn').hidden = n>=4;
-  if(n<4){ $('nextBtn').dataset.act = 'ch'+(n+1); $('nextBtn').textContent = 'Videre til ' + CH_NAMES[n+1].replace('Kapitel','kapitel'); }
+  $('nextBtn').hidden = n>=5;
+  if(n<5){ $('nextBtn').dataset.act = 'ch'+(n+1); $('nextBtn').textContent = 'Videre til ' + CH_NAMES[n+1].replace('Kapitel','kapitel'); }
   $('parts').innerHTML = ['Krystallen','Stjernestøvet','Den magiske gren'].map((p,i)=>`<span class="${i<n?'on':''}">${i<n?'✓ ':''}${p}</span>`).join('');
   $('stTime').textContent=fmtDur(state.time); $('stCaught').textContent=state.caught;
   let mark=state.recorded||0;
@@ -1288,7 +1327,7 @@ function updatePlayer(dt){
   const ground = platGround(player.pos.x, player.pos.z, player.pos.y, heightAt(player.pos.x, player.pos.z));
   if(player.onGround && player.pos.y-ground>.45){ player.onGround=false; player.vy=0; player.coyote=.18; }
   player.coyote=Math.max(0,(player.coyote||0)-dt);
-  if(jumpQueued && (player.onGround || player.coyote>0)){ player.vy=chapter===3 ? 8.6 : 7.6; player.coyote=0; player.onGround=false; sfx.jump(); }
+  if(jumpQueued && (player.onGround || player.coyote>0)){ player.vy=chapter===3||chapter===5 ? 8.6 : 7.6; player.coyote=0; player.onGround=false; sfx.jump(); }
   jumpQueued=false;
   if(!player.onGround){ player.vy -= 22*dt; player.pos.y += player.vy*dt; if(player.pos.y<=ground){ player.pos.y=ground; player.vy=0; player.onGround=true; } }
   else player.pos.y = ground;
@@ -1296,7 +1335,7 @@ function updatePlayer(dt){
   player.moving = sp; player.running = running && sp>5;
   if(sp>.3 && !follow){ const target=Math.atan2(player.vx, player.vz); let d=target-player.yaw; d=Math.atan2(Math.sin(d),Math.cos(d)); player.yaw += d*Math.min(1,14*dt); }
   // hidden?
-  player.hidden = player.onGround && [null, bushes, ch2?.reeds, ch3?.piles, ch4?.hides][chapter].some(b=>Math.hypot(player.pos.x-b.x, player.pos.z-b.z) < (b.r||1.9));
+  player.hidden = player.onGround && [null, bushes, ch2?.reeds, ch3?.piles, ch4?.hides, []][chapter].some(b=>Math.hypot(player.pos.x-b.x, player.pos.z-b.z) < (b.r||1.9));
   // animation
   const prev = player.phase;
   player.phase += dt*sp*2.1;
@@ -1328,6 +1367,7 @@ function animHero(dt, sp){
 function updateGrum(dt){
   const D = DIFF[settings.difficulty] || DIFF.normal;
   grum.speakCd -= dt;
+  if(chapter===5) return; // Grumbold is a frog in chapter 5
   if(chapter===4 && c4.phase!=='free'){ if(c4.phase==='boss') updateBoss(dt); return; }
   if(grum.mode==='away'){ grum.timer-=dt; if(grum.timer<=0 && state.mode==='play') spawnGrum(); return; }
   const dx=player.pos.x-grum.pos.x, dz=player.pos.z-grum.pos.z, dist=Math.hypot(dx,dz);
@@ -1337,7 +1377,7 @@ function updateGrum(dt){
     animGrum(0, dt); return;
   }
   const facing = (dx*Math.sin(grum.yaw) + dz*Math.cos(grum.yaw))/Math.max(dist,.01);
-  const canSee = (!player.hidden || dist<3.5) && dist<D.see && (dist<9 || facing>-.2);
+  const canSee = !player.hidden && dist<D.see && (dist<9 || facing>-.2);
   if(canSee){
     if(grum.mode!=='chase'){ grum.mode='chase'; if(grum.speakCd<=0){ say('Grumbold', pick([`Hehehe! Dér er du jo, ${settings.name}!`,'Kom her, lille troldmand!','Du bliver perfekt i min trylledrik!','Stå stille, lille blå!'])); grum.speakCd=6; } }
     grum.last.copy(player.pos);
@@ -1348,11 +1388,13 @@ function updateGrum(dt){
     if(!canSee){ grum.mode='search'; grum.timer=7; if(grum.speakCd<=0){ say('Grumbold', pick(['Hvor blev du af?','Jeg ved, du er her et sted…','Kom frem, kom frem!'])); grum.speakCd=6; } }
   } else if(grum.mode==='search'){
     grum.timer-=dt; grum.think-=dt; speed = D.patrol*1.2;
-    if(grum.think<=0){ grum.target.set(grum.last.x+R(-7,7),0,grum.last.z+R(-7,7)); grum.think=2.2; }
+    // search around where he last saw you, but never step right into the bush you are hiding in
+    if(grum.think<=0){ const a=R(0,6.28), r=player.hidden ? R(6,11) : R(0,7); grum.target.set(grum.last.x+Math.sin(a)*r,0,grum.last.z+Math.cos(a)*r); grum.think=2.2; }
     if(grum.timer<=0){ grum.mode='patrol'; grum.think=0; }
   } else { // patrol: sniffing his way toward the player
     grum.think-=dt; speed = dist>40 ? D.patrol*1.7 : D.patrol;
     if(grum.think<=0){ const r=Math.min(26, dist*.6); grum.target.set(player.pos.x+R(-r,r),0,player.pos.z+R(-r,r)); grum.think=R(4,7);
+      if(player.hidden && Math.hypot(grum.target.x-player.pos.x, grum.target.z-player.pos.z)<6){ const a=R(0,6.28); grum.target.set(player.pos.x+Math.sin(a)*9,0,player.pos.z+Math.cos(a)*9); }
       if(grum.speakCd<=0 && Math.random()<.4){ say('Grumbold', pick(['Mumle mumle… trylledrik…','Snøft snøft… jeg kan lugte dig!','Ravn! Hold øje fra oven!'])); grum.speakCd=9; } }
   }
   // steer with tree avoidance
@@ -1369,7 +1411,7 @@ function updateGrum(dt){
   if(inWater(grum.pos.x, grum.pos.z)){ grum.pos.x=gox; grum.pos.z=goz; grum.yaw+=.8; grum.think=0; }
   grum.pos.y = heightAt(grum.pos.x, grum.pos.z);
   animGrum(speed, dt);
-  if(dist<1.3 && player.pos.y-grum.pos.y<1.2) caught();
+  if(dist<1.3 && player.pos.y-grum.pos.y<1.2 && !player.hidden) caught();
   else if(chapter===3 && dist<4 && player.pos.y-grum.pos.y>1.5 && grum.speakCd<=0){ say('Grumbold', pick(['Grr! Kom ned derfra!','Jeg kan ikke hoppe så højt… endnu!','Du kan ikke blive deroppe for evigt!'])); grum.speakCd=6; }
 }
 function animGrum(speed, dt){
@@ -1451,6 +1493,7 @@ function updateWorld(dt, t){
   if(chapter===2){ updateWorld2(dt, t); return; }
   if(chapter===3){ updateWorld3(dt, t); return; }
   if(chapter===4){ updateWorld4(dt, t); return; }
+  if(chapter===5){ updateWorld5(dt, t); return; }
   crystal.beam.material.opacity = state.motes.every(Boolean) ? .55+Math.sin(t*3)*.15 : .35;
   sun.position.copy(player.pos).addScaledVector(sunDir, 90); sun.target.position.copy(player.pos);
   sky.position.copy(camera.position);
@@ -1472,6 +1515,14 @@ function updateWorld(dt, t){
 }
 function goalPos(){
   const px=player.pos.x, pz=player.pos.z, dm=(x,z)=>Math.round(Math.hypot(x-px,z-pz));
+  if(chapter===5){
+    if(c5.phase!=='climb') return {x:C5.door.x, z:C5.door.z, label:`Løb ud af døren nederst i tårnet · ${Math.round(Math.max(0,player.pos.y))} m oppe`};
+    if(player.pos.y>C5.top-.5) return {x:0, z:0, label:'Tag den lilla diamant!'};
+    // the next stair step a little above you
+    let best=ch5.steps[0]; for(const st of ch5.steps){ if(st.top<=player.pos.y+.2 && Math.hypot(st.x-px,st.z-pz)<3) best=st; }
+    const nx = ch5.steps.find(st=>st.i>=best.i+3) || ch5.steps[ch5.steps.length-1];
+    return {x:nx.x, z:nx.z, label:`Gå op ad trappen til diamanten · ${Math.round(Math.max(0,C5.top-player.pos.y))} m endnu`};
+  }
   if(chapter===4){
     if(c4.phase==='free'){ let best=null, bd=1e9; C4.cages.forEach((c,i)=>{ if(c4.cages[i]) return; const d=Math.hypot(c.x-px,c.z-pz); if(d<bd){bd=d;best=c;} });
       if(best) return {x:best.x, z:best.z, label:`Befri ${best.name} i buret · ${Math.round(bd)} m`}; }
@@ -1522,7 +1573,7 @@ function updateHUD(dt){
   let danger=0; if(grum.mode==='chase'){ const d=grum.pos.distanceTo(player.pos); danger=Math.max(0,Math.min(1,(22-d)/16)); }
   if(flying) danger = flightDanger;
   $('vignette').style.opacity = danger*(flying?.5:.9);
-  const want = chapter===4 && c4.phase==='boss' ? .85 : flying ? (flightDanger>0 ? Math.max(.4, flightDanger) : 0) : grum.mode==='chase' ? Math.max(.35, danger) : grum.mode==='search' ? .2 : 0;
+  const want = chapter===5 ? (ch5.ravens.some(r=>r.mode==='warn'||r.mode==='dive') ? .8 : c5.phase==='escape' ? .5 : .15) : chapter===4 && c4.phase==='boss' ? .85 : flying ? (flightDanger>0 ? Math.max(.4, flightDanger) : 0) : grum.mode==='chase' ? Math.max(.35, danger) : grum.mode==='search' ? .2 : 0;
   musicLevel += (want - musicLevel) * Math.min(1, dt*(want>musicLevel ? 3 : .5));
   if(drone) drone.gain.setTargetAtTime(Math.min(1, musicLevel*1.6)*.9, AC.currentTime, .25);
   if(sayT>0){ sayT-=dt; if(sayT<=0) $('say').classList.remove('on'); }
@@ -1920,13 +1971,13 @@ function height3(x,z){
 const plats3 = [];
 function platGround(x,z,y,base){
   let g=base;
-  if(chapter!==3) return g;
-  for(const p of plats3){ if(Math.hypot(x-p.x,z-p.z)<p.r+.3 && y>=p.top-.5) g=Math.max(g,p.top); }
+  const ps = chapter===3 ? plats3 : chapter===5 ? plats5 : null; if(!ps) return g;
+  for(const p of ps){ if(Math.hypot(x-p.x,z-p.z)<p.r+.3 && y>=p.top-.5) g=Math.max(g,p.top); }
   return g;
 }
 function platPush(pos, r, y){
-  if(chapter!==3) return;
-  for(const p of plats3){ if(y>=p.top-.45 || y+1.2<p.bot) continue; const dx=pos.x-p.x, dz=pos.z-p.z, d=Math.hypot(dx,dz), m=p.r+r*.6; if(d<m && d>1e-4){ pos.x=p.x+dx/d*m; pos.z=p.z+dz/d*m; } }
+  const ps = chapter===3 ? plats3 : chapter===5 ? plats5 : null; if(!ps) return;
+  for(const p of ps){ if(y>=p.top-.45 || y+1.2<p.bot) continue; const dx=pos.x-p.x, dz=pos.z-p.z, d=Math.hypot(dx,dz), m=p.r+r*.6; if(d<m && d>1e-4){ pos.x=p.x+dx/d*m; pos.z=p.z+dz/d*m; } }
 }
 function makeSquirrel(){
   const g=new THREE.Group(), rig=new THREE.Group(); g.add(rig);
@@ -1984,6 +2035,7 @@ function buildChapter3(seed){
   names.forEach((nm,i)=>{ for(let t=0;t<80;t++){ const a=sectors[i]+R(-.3,.3), r=R(26,46), ax=Math.sin(a)*r, az=Math.cos(a)*r, th=a+Math.PI/2*(rand()<.5?1:-1)+R(-.5,.5);
     const cs=shapes[nm](ax,az,th); if(cs.every(okC) || t===79){ placed.push(...cs); ST[nm]={ax,az,th}; break; } } });
   P3.st=placed;
+  o.pineMix=R(.08,.5);
   const skyM = new THREE.ShaderMaterial({side:THREE.BackSide, depthWrite:false, fog:false,
     uniforms:{sunDir:{value:sunDir3}, fogCol:{value:FOG3.clone()}}, vertexShader:skyMat.vertexShader,
     fragmentShader:skyMat.fragmentShader.replace('vec3 top=vec3(.10,.26,.62), hor=vec3(.95,.62,.33);','vec3 top=vec3(.11,.22,.52), hor=vec3(1.,.5,.2);')});
@@ -1991,7 +2043,7 @@ function buildChapter3(seed){
   o.sun=new THREE.DirectionalLight(0xffb878, 3.3); o.sun.castShadow=settings.quality==='hoj';
   o.sun.shadow.mapSize.set(2048,2048); Object.assign(o.sun.shadow.camera,{left:-42,right:42,top:42,bottom:-42,near:1,far:220});
   o.sun.shadow.bias=-.0006; o.sun.shadow.normalBias=.04;
-  s3.add(o.sun, o.sun.target, new THREE.HemisphereLight(0xc8d4ff, 0x5a3a1a, 1.0));
+  o.hemi=new THREE.HemisphereLight(0xc8d4ff, 0x5a3a1a, 1.0); s3.add(o.sun, o.sun.target, o.hemi);
   // ground with leaf litter
   {
     const g=new THREE.PlaneGeometry(280,280,220,220); g.rotateX(-Math.PI/2);
@@ -2085,7 +2137,7 @@ function buildChapter3(seed){
       if(o.spots.some(s=>Math.hypot(x-s.x,z-s.z)<5) || o.piles.some(p=>Math.hypot(x-p.x,z-p.z)<3.5)) continue;
       if(plats3.some(p=>Math.hypot(x-p.x,z-p.z)<p.r+2.5)) continue;
       if(placed.some(c=>Math.hypot(x-c.x,z-c.z)<c.r-1)) continue;
-      const pine=rand()<.25, t={x,z,y:height3(x,z),pine,h:pine?R(10,16):R(7,11),s:R(.85,1.35),lean:R(-.06,.06),rot:rand()*6.28};
+      const pine=rand()<o.pineMix, t={x,z,y:height3(x,z),pine,h:pine?R(10,16):R(7,11),s:R(.85,1.35),lean:R(-.06,.06),rot:rand()*6.28};
       list.push(t); addCollider(x,z,.42*t.s+.12);
     }
     buildForest(s3, list, 3, true);
@@ -2110,6 +2162,7 @@ function buildChapter3(seed){
   // the squirrel
   o.sq=makeSquirrel(); o.sq.g.position.set(C3.squirrel.x, height3(C3.squirrel.x,C3.squirrel.z), C3.squirrel.z); s3.add(o.sq.g); addCollider(C3.squirrel.x, C3.squirrel.z, .6);
   o.sqBeam=makeBeam(new THREE.Color(.5,1,.4),.5,s3); o.sqBeam.position.copy(o.sq.g.position); o.sqBeam.visible=false;
+  mood3 = MOODS3[Math.floor(rand()*MOODS3.length)]; applyMood(mood3, scene3, FOG3, sunDir3, o.sun, o.hemi, o.sky);
   grid=prevGrid; heightFn=prevH; rand=prevRand;
   ch3=o;
 }
@@ -2175,7 +2228,7 @@ function height4(x,z){
   h += smooth(95,150,r)*(10+28*fbm(x*.015+2,z*.015));
   return h;
 }
-function arenaClamp(pos, R=C4.arena){ if(chapter!==4) return; const r=Math.hypot(pos.x,pos.z); if(r>R){ pos.x*=R/r; pos.z*=R/r; } }
+function arenaClamp(pos, R=C4.arena){ if(chapter===5) R=C5.inner; else if(chapter!==4) return; const r=Math.hypot(pos.x,pos.z); if(r>R){ pos.x*=R/r; pos.z*=R/r; } }
 function makeCreature(kind){
   const g=new THREE.Group();
   if(kind==='pindsvin'){
@@ -2435,7 +2488,7 @@ function frogTime(){
 }
 function winCh4(){
   c4.phase='done'; saveGame(false);
-  showWon(4, 'Du har vundet hele spillet!', `${settings.name} stoppede Grumbold med Lysstaven! Han blev forvandlet til en lille frø med en alt for stor hat, og alle skovens dyr er frie igen.`, 'Tak fordi du spillede Lysstaven! Kan du slå din egen rekord?');
+  showWon(4, 'Kapitel 4 klaret!', `${settings.name} stoppede Grumbold med Lysstaven! Han blev forvandlet til en lille frø med en alt for stor hat, og alle skovens dyr er frie igen.`, 'Næste kapitel: Den lilla diamant. Nu kan du snige dig op i Grumbolds tårn!');
 }
 function updateWorld4(dt, t){
   const o=ch4;
@@ -2464,6 +2517,191 @@ function updateWorld4(dt, t){
 
 /* ---------------- loop ---------------- */
 let last = performance.now(), elapsed = 0;
+/* ======================= KAPITEL 5: Den lilla diamant (Laras idé) ======================= */
+// Inside Grumbold's tower: climb the spiral stairs, steal the purple diamond and get out of the door
+// while his ravens try to stop you. Grumbold himself is still a frog and can only croak.
+const scene5 = new THREE.Scene();
+const FOG5 = new THREE.Color('#1d1530');
+scene5.fog = new THREE.FogExp2(FOG5, 0.016);
+const C5 = {start:{x:0,z:10.8}, door:{x:0,z:12.3}, wall:13, inner:12.2, stairR:10.9, rise:.4, da:.128, a0:.55, steps:60, top:24,
+  gaps:[21,46], landings:[14,38]};
+const c5 = {phase:'climb', cp:null, inv:0, fallMsg:0};   // phase: climb | escape | done
+let ch5 = null;
+const plats5 = [];
+function height5(){ return 0; }
+const stepPos = i => { const a=C5.a0+i*C5.da; return {a, x:Math.sin(a)*C5.stairR, z:Math.cos(a)*C5.stairR, top:C5.rise*(i+1)}; };
+function makeDiamond(){
+  const g=new THREE.Group();
+  const m=new THREE.MeshStandardMaterial({color:'#c48cff', emissive:new THREE.Color('#8a2cff'), emissiveIntensity:2.4, metalness:.2, roughness:.05, transparent:true, opacity:.92});
+  const top=new THREE.Mesh(new THREE.ConeGeometry(.55,.45,8), m); top.position.y=.22;
+  const bot=new THREE.Mesh(new THREE.ConeGeometry(.55,.9,8), m); bot.rotation.x=Math.PI; bot.position.y=-.45;
+  g.add(top, bot);
+  const halo=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex, color:new THREE.Color(1.6,.6,2.6), blending:THREE.AdditiveBlending, depthWrite:false, transparent:true})); halo.scale.setScalar(3); g.add(halo);
+  return g;
+}
+function buildChapter5(){
+  const prevGrid=grid, prevH=heightFn; grid=grids[5]; heightFn=height5;
+  const s5=scene5, o={};
+  o.sun=new THREE.DirectionalLight(0xc8b8ff, 1.4); o.sun.castShadow=settings.quality==='hoj';
+  o.sun.shadow.mapSize.set(1024,1024); Object.assign(o.sun.shadow.camera,{left:-16,right:16,top:16,bottom:-16,near:1,far:80}); o.sun.shadow.bias=-.0006; o.sun.shadow.normalBias=.04;
+  s5.add(o.sun, o.sun.target, new THREE.HemisphereLight(0xb4a2f0, 0x4a3020, 2.0));
+  const stone=std('#6a6474',{roughness:.95,map:barkTex}), wood=std('#5a3c24',{roughness:.9,map:barkTex});
+  // floor, wall and roof
+  { const tex=groundTex.clone(); tex.repeat.set(10,10); tex.needsUpdate=true;
+    const f=mesh(new THREE.CircleGeometry(C5.wall,48),std('#4a4452',{map:tex,bumpMap:tex,bumpScale:1.5,roughness:.95}),0,0,0,s5); f.rotation.x=-Math.PI/2; f.castShadow=false;
+    const wtex=barkTex.clone(); wtex.wrapS=wtex.wrapT=THREE.RepeatWrapping; wtex.repeat.set(10,4); wtex.needsUpdate=true;
+    const w=new THREE.Mesh(new THREE.CylinderGeometry(C5.wall,C5.wall,36,48,1,true), new THREE.MeshStandardMaterial({color:'#5f5868',map:wtex,roughness:.95,side:THREE.BackSide}));
+    w.position.y=18; w.receiveShadow=true; s5.add(w);
+    const roof=new THREE.Mesh(new THREE.ConeGeometry(C5.wall,9,48,1,true), new THREE.MeshStandardMaterial({color:'#2b3a2a',roughness:.9,side:THREE.BackSide})); roof.position.y=36+4.5; s5.add(roof);
+    // the door (moonlight outside)
+    const door=new THREE.Mesh(new THREE.PlaneGeometry(2.4,3.6), new THREE.MeshBasicMaterial({color:new THREE.Color(.45,.55,1.3)})); door.position.set(0,1.8,C5.wall-.05); door.rotation.y=Math.PI; s5.add(door);
+    const arch=mesh(new THREE.TorusGeometry(1.25,.18,8,20,Math.PI),stone,0,3.55,C5.wall-.1,s5);
+    o.doorLight=new THREE.PointLight(0x8aa0ff,14,10,1.6); o.doorLight.position.set(0,2.5,C5.wall-1.5); s5.add(o.doorLight);
+    o.doorBeam=makeBeam(new THREE.Color(.5,.7,1.4),.9,s5); o.doorBeam.position.set(0,0,C5.wall-1.2); o.doorBeam.visible=false;
+    // windows
+    const winM=new THREE.MeshBasicMaterial({color:new THREE.Color(.5,.6,1.4)});
+    for(let k=0;k<9;k++){ const a=k*2.3+1, h=4+k*3.1, r=C5.wall-.06; const wn=new THREE.Mesh(new THREE.PlaneGeometry(.8,1.5),winM); wn.position.set(Math.sin(a)*r,h,Math.cos(a)*r); wn.rotation.y=a+Math.PI; s5.add(wn); }
+  }
+  // spiral stairs along the wall, two landings and two gaps to jump over
+  o.steps=[];
+  { const geo=new THREE.BoxGeometry(2.7,.4,1.5), m=new THREE.InstancedMesh(lumpy(geo,.02,3),stone,C5.steps); let n=0;
+    for(let i=0;i<C5.steps;i++){ if(C5.gaps.includes(i)) continue; const s=stepPos(i);
+      dummy.position.set(s.x,s.top-.2,s.z); dummy.rotation.set(0,s.a,0); dummy.scale.set(1,1,1); dummy.updateMatrix(); m.setMatrixAt(n++,dummy.matrix);
+      plats5.push({x:s.x,z:s.z,r:1.25,top:s.top,bot:s.top-.6}); o.steps.push({i,...s}); }
+    m.count=n; m.castShadow=m.receiveShadow=true; s5.add(m); }
+  o.landings=C5.landings.map(i=>{ const s=stepPos(i), x=Math.sin(s.a)*(C5.stairR-.6), z=Math.cos(s.a)*(C5.stairR-.6);
+    const l=mesh(new THREE.CylinderGeometry(2.6,2.4,.45,28),stone,x,s.top-.22,z,s5); plats5.push({x,z,r:2.5,top:s.top,bot:s.top-.6});
+    const ring=new THREE.Mesh(new THREE.RingGeometry(1.6,1.9,32),new THREE.MeshBasicMaterial({color:new THREE.Color(1.2,.7,2),transparent:true,opacity:.5,depthWrite:false,side:THREE.DoubleSide})); ring.rotation.x=-Math.PI/2; ring.position.set(x,s.top+.04,z); s5.add(ring);
+    return {x,z,y:s.top,ring,i}; });
+  // bridge from the last step to the top platform in the middle
+  { const s=stepPos(C5.steps-1), dx=Math.sin(s.a), dz=Math.cos(s.a);
+    const b=mesh(new THREE.BoxGeometry(2.2,.4,C5.stairR-4),wood,dx*(C5.stairR+4)/2,C5.top-.2,dz*(C5.stairR+4)/2,s5); b.rotation.y=s.a;
+    for(let d=4;d<=C5.stairR;d+=.8) plats5.push({x:dx*d,z:dz*d,r:1.15,top:C5.top,bot:C5.top-.6});
+    const top=mesh(new THREE.CylinderGeometry(4.6,4.2,.6,32),stone,0,C5.top-.3,0,s5); plats5.push({x:0,z:0,r:4.5,top:C5.top,bot:C5.top-.8});
+    // a thick pillar holding up the platform
+    mesh(lumpy(new THREE.CylinderGeometry(1.4,1.8,C5.top-.6,16,6),.04,2),stone,0,(C5.top-.6)/2,0,s5); plats5.push({x:0,z:0,r:1.75,top:C5.top-.6,bot:-1e9}); // solid on the floor, but not on top
+    const ped=mesh(new THREE.CylinderGeometry(.6,.8,1,14),std('#3a2c52',{roughness:.6}),0,C5.top+.5,0,s5); plats5.push({x:0,z:0,r:.75,top:C5.top+1,bot:C5.top}); }
+  o.diamond=makeDiamond(); o.diamond.position.set(0,C5.top+1.9,0); s5.add(o.diamond);
+  o.gemLight=new THREE.PointLight(0xb060ff,30,16,1.6); o.gemLight.position.set(0,C5.top+2.5,0); s5.add(o.gemLight);
+  o.gemBeam=makeBeam(new THREE.Color(1,.4,1.6),.6,s5); o.gemBeam.position.set(0,C5.top+1,0);
+  // torches along the stairs
+  o.torches=[];
+  for(let k=0;k<7;k++){ const s=stepPos(4+k*8), a=s.a+.15, x=Math.sin(a)*(C5.wall-.3), z=Math.cos(a)*(C5.wall-.3), y=s.top+2.2;
+    const f=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:new THREE.Color(3.2,1.5,.4),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true})); f.position.set(x,y,z); f.scale.setScalar(1.3); s5.add(f);
+    mesh(new THREE.CylinderGeometry(.08,.11,.7,8),std('#3a2a1c'),x,y-.45,z,s5);
+    let l=null; if(k%2===0){ l=new THREE.PointLight(0xff9a40,16,14,1.6); l.position.set(x*.92,y,z*.92); s5.add(l); }
+    o.torches.push({f,l,p:k*1.7}); }
+  // Grumbold's things on the floor: cauldron, bookshelves, barrels
+  { const y=0, P={x:-5.5,z:-3};
+    const pts=[]; for(let i=0;i<=12;i++){ const a=i/12*Math.PI*.92; pts.push(new THREE.Vector2(Math.sin(a)*1.1+.02, -Math.cos(a)*.9)); }
+    mesh(new THREE.LatheGeometry(pts,24),std('#18161c',{roughness:.4,metalness:.6,side:THREE.DoubleSide}),P.x,y+1,P.z,s5);
+    const brew=mesh(new THREE.CircleGeometry(1,24),new THREE.MeshBasicMaterial({color:new THREE.Color(.5,2.4,.7)}),P.x,y+1.75,P.z,s5); brew.rotation.x=-Math.PI/2;
+    addCollider(P.x,P.z,1.3);
+    for(let k=0;k<4;k++){ const a=-1.3-k*.55, x=Math.sin(a)*(C5.wall-1.6), z=Math.cos(a)*(C5.wall-1.6);
+      const sh=mesh(new THREE.BoxGeometry(2,3.4,.8),wood,x,1.7,z,s5); sh.rotation.y=a;
+      for(let r=0;r<3;r++) for(let b=0;b<6;b++){ const bk=mesh(new THREE.BoxGeometry(.22,.6,.5),std(['#7a2a3a','#2a4a7a','#6a5a2a','#3a6a3a'][(b+r+k)%4]),0,0,0,s5); bk.position.set(x,.75+r*1.05,z); bk.rotation.y=a; bk.translateX(-.75+b*.3); bk.translateZ(-.15); }
+      addCollider(x,z,1.1); }
+    for(const [x,z] of [[6,-5],[7,-3],[4.5,-7]]){ mesh(new THREE.CylinderGeometry(.55,.6,1.3,14),wood,x,.65,z,s5); addCollider(x,z,.7); }
+  }
+  // frog-Grumbold hopping around on the floor
+  o.frog=makeFrog(); o.frog.scale.setScalar(1.3); s5.add(o.frog); o.frogA=0; o.frogSay=6;
+  // ravens
+  o.ravens=[]; for(let k=0;k<5;k++){ const r=makeRaven(); s5.add(r.g); o.ravens.push({...r, pos:new THREE.Vector3(), mode:'off', ang:k*1.26, cd:0, t:0, to:new THREE.Vector3(), from:new THREE.Vector3()}); }
+  grid=prevGrid; heightFn=prevH;
+  ch5=o;
+}
+function syncCh5(){
+  const esc = c5.phase!=='climb';
+  ch5.diamond.visible = true; ch5.gemBeam.visible = !esc; ch5.doorBeam.visible = esc;
+  if(esc){ hero.g.add(ch5.diamond); ch5.diamond.position.set(0,2.55,0); ch5.diamond.scale.setScalar(.45); }
+  else { scene5.add(ch5.diamond); ch5.diamond.position.set(0,C5.top+1.9,0); ch5.diamond.scale.setScalar(1); }
+  ch5.landings.forEach(l=>l.ring.visible = !(c5.cp && c5.cp.i>=l.i));
+  const n = esc ? 4 : 2;
+  ch5.ravens.forEach((r,k)=>{ const on=k<n; r.g.visible=on; if(on && r.mode==='off'){ r.mode='circle'; r.cd=R(3,6)+k*1.5; r.pos.set(Math.sin(r.ang)*7, player.pos.y+6, Math.cos(r.ang)*7); } if(!on) r.mode='off'; });
+}
+function resetCh5(){ c5.phase='climb'; c5.cp=null; c5.inv=0; ch5.ravens.forEach(r=>r.mode='off'); syncCh5(); }
+function ravensCalm(){ ch5.ravens.forEach(r=>{ if(r.mode!=='off'){ r.mode='circle'; r.cd=R(3,5); } }); }
+function hurtByRaven(){
+  c5.inv=1.6; state.hearts--; sfx.caw(); noise(.3,{freq:900,q:.8,vol:.3}); renderHUD();
+  if(state.hearts<=0){ state.hearts=1; caught(); return; }
+  toast('Av! Ravnen hakkede dig! Brug Lysglimt eller løb til siden, når den dykker.',3);
+}
+function updateCh5Ground(dt){
+  const o=ch5, t=elapsed;
+  c5.inv=Math.max(0,c5.inv-dt);
+  hero.g.visible = !(c5.inv>0 && Math.floor(t*12)%2===0);
+  // landings are checkpoints
+  if(player.onGround) o.landings.forEach(l=>{ if((!c5.cp || c5.cp.i<l.i) && Math.hypot(player.pos.x-l.x,player.pos.z-l.z)<2.4 && Math.abs(player.pos.y-l.y)<.3){
+    c5.cp={x:l.x,z:l.z,y:l.y,i:l.i}; state.checkpoint={x:l.x,z:l.z,y:l.y}; l.ring.visible=false; sfx.collect(); toast('Afsats! Falder du ned, starter du herfra.',3); saveGame(false); } });
+  // falling down while climbing: back to the last landing
+  if(c5.phase==='climb' && player.onGround && c5.cp && player.pos.y < c5.cp.y-4){
+    player.pos.set(c5.cp.x, c5.cp.y, c5.cp.z); player.vx=player.vz=player.vy=0; toast('Hov, du faldt! Prøv igen fra afsatsen.',2.5); }
+  // grab the diamond
+  if(c5.phase==='climb' && Math.hypot(player.pos.x,player.pos.z)<1.6 && player.pos.y>C5.top-.2){
+    c5.phase='escape'; sfx.win(); flashT=0; hero.tip.getWorldPosition(flash.position); syncCh5(); renderHUD();
+    state.checkpoint={x:0,z:3,y:C5.top}; c5.cp={x:0,z:3,y:C5.top,i:99};
+    talk('Grumbold (som frø)', `Kvæk! KVÆÆK! Min lilla diamant! Ravne, stop den lille troldmand!`,
+      `<kbd>Ravnene</kbd><span>Nu kommer der flere ravne. Når en ravn skriger og stirrer på dig, så dykker den. Løb til siden!</span><kbd>${isTouch()?'Lysglimt':'F'}</kbd><span>Lysglimt skræmmer alle ravne i nærheden væk.</span><kbd>Døren</kbd><span>Skynd dig ned og ud af døren nederst i tårnet.</span>`,
+      'Løb!', ()=>{ toast('Skynd dig ned til døren!',3); saveGame(false); });
+    return;
+  }
+  // out of the door with the diamond
+  if(c5.phase==='escape' && player.pos.y<1 && Math.hypot(player.pos.x-C5.door.x, player.pos.z-C5.door.z)<2){ winCh5(); return; }
+  // frog-Grumbold hops around and croaks
+  o.frogA+=dt*.35; const fx=Math.sin(o.frogA)*5.5, fz=Math.cos(o.frogA)*4.5-1;
+  o.frog.position.set(fx, Math.abs(Math.sin(t*4))*.6, fz); o.frog.rotation.y=o.frogA+Math.PI/2;
+  o.frogSay-=dt; if(o.frogSay<=0){ o.frogSay=R(9,15); if(player.pos.y<14) say('Grumbold (som frø)', c5.phase==='climb' ? pick(['Kvæk! Rør ikke min diamant!','Kvæk… ravne, pas på tårnet!','Kvæææk! Gå væk fra mit tårn!']) : pick(['KVÆK! Giv mig min diamant!','Ravne! Kvæk! Efter den lille blå!','Kvæk kvæk! Det er MIN diamant!'])); tone(140,.15,{type:'square',to:110,vol:.05}); }
+  // ravens
+  const fast = c5.phase==='escape';
+  o.ravens.forEach((r,k)=>{
+    if(r.mode==='off') return;
+    let target=tmp2;
+    if(r.mode==='circle'){
+      r.ang += dt*(.5+k*.07); const rad=6+k%3; target.set(Math.sin(r.ang)*rad, player.pos.y+5+k%2*1.5, Math.cos(r.ang)*rad);
+      r.pos.lerp(target, Math.min(1, 2*dt)); r.cd-=dt;
+      if(r.cd<=0 && c5.inv<=0 && state.mode==='play'){ r.mode='warn'; r.t=.8; sfx.caw(); if(sayT<=0) say('Ravnen', pick(['KRA! KRA! Tyv!','KRAAA! Diamanttyv!','KRA! Der er tyven!'])); }
+    } else if(r.mode==='warn'){
+      r.t-=dt; r.pos.y += Math.sin(t*30)*.02;
+      if(r.t<=0){ r.mode='dive'; r.t=0; r.from.copy(r.pos); r.to.set(player.pos.x+player.vx*.35, player.pos.y+.9, player.pos.z+player.vz*.35); }
+    } else if(r.mode==='dive'){
+      r.t += dt*(fast?1.25:1.05); const f=Math.min(1,r.t);
+      r.pos.lerpVectors(r.from, r.to, f*f*(3-2*f));
+      if(c5.inv<=0 && r.pos.distanceTo(tmp.set(player.pos.x,player.pos.y+.9,player.pos.z))<1.15 && state.mode==='play'){ hurtByRaven(); r.mode='back'; r.t=1.6; }
+      else if(f>=1){ r.mode='back'; r.t=1.6; }
+    } else if(r.mode==='back' || r.mode==='scared'){
+      r.t-=dt; target.set(Math.sin(r.ang)*7, (r.mode==='scared'? C5.top+8 : player.pos.y+7), Math.cos(r.ang)*7); r.pos.lerp(target, Math.min(1, 1.5*dt));
+      if(r.t<=0){ r.mode='circle'; r.cd = fast ? R(2.5,4.5) : R(4,7); }
+    }
+    // keep inside the tower
+    const rr=Math.hypot(r.pos.x,r.pos.z); if(rr>11.5){ r.pos.x*=11.5/rr; r.pos.z*=11.5/rr; }
+    r.pos.y=Math.max(.8, Math.min(C5.top+10, r.pos.y));
+    // look and flap
+    const look = r.mode==='dive' || r.mode==='warn' ? tmp.set(player.pos.x,player.pos.y,player.pos.z) : tmp.copy(target);
+    const head=Math.atan2(look.x-r.pos.x, look.z-r.pos.z); let d=head-r.g.rotation.y; d=Math.atan2(Math.sin(d),Math.cos(d)); r.g.rotation.y+=d*Math.min(1,6*dt);
+    r.g.position.copy(r.pos);
+    const flap=Math.sin(t*(r.mode==='dive'?4:r.mode==='scared'?18:9)+k)*(r.mode==='dive'?.2:.55);
+    r.wings[0].rotation.z=-flap; r.wings[1].rotation.z=flap;
+    r.g.scale.setScalar(r.mode==='warn' ? 1.1+Math.sin(t*25)*.12 : 1.1);
+  });
+}
+function scareRavens5(){
+  let n=0; ch5.ravens.forEach(r=>{ if(r.mode==='off') return; if(r.pos.distanceTo(player.pos)<15){ r.mode='scared'; r.t=6; n++; } });
+  if(n) say('Ravnen','KRAAA! Det lys! Væk, væk!');
+}
+function winCh5(){
+  c5.phase='done'; sfx.win(); saveGame(false);
+  showWon(5, 'Du har vundet hele spillet!', `${settings.name} stjal den lilla diamant fra Grumbolds tårn og slap ud forbi ravnene! Frø-Grumbold kvækker surt, men nu er skoven tryg igen.`, 'Tak fordi du spillede Lysstaven! Kan du slå din egen rekord?');
+}
+function updateWorld5(dt, t){
+  const o=ch5;
+  o.sun.position.set(player.pos.x+8, player.pos.y+30, player.pos.z+4); o.sun.target.position.copy(player.pos);
+  if(c5.phase==='climb'){ o.diamond.rotation.y=t*.9; o.diamond.position.y=C5.top+1.9+Math.sin(t*1.5)*.15; } else o.diamond.rotation.y=t*2;
+  o.gemLight.intensity = c5.phase==='climb' ? 28+Math.sin(t*3)*5 : 0;
+  o.gemBeam.material.opacity=.45+Math.sin(t*3)*.12; o.doorBeam.material.opacity=.5+Math.sin(t*4)*.15;
+  o.landings.forEach(l=>{ l.ring.material.opacity=.35+Math.sin(t*3)*.2; });
+  o.torches.forEach(tc=>{ const fl=1+Math.sin(t*12+tc.p)*.08+Math.sin(t*23+tc.p)*.05; tc.f.scale.setScalar(1.3*fl); if(tc.l) tc.l.intensity=16*fl; });
+}
+
 function frame(now){
   requestAnimationFrame(frame);
   if(state.mode==='paused' || state.mode==='caught' || state.mode==='won' || state.mode==='talk') return;
@@ -2476,6 +2714,7 @@ function frame(now){
       if(chapter===2 && state.mode==='play') updateCh2Ground(dt);
       if(chapter===3 && state.mode==='play') updateCh3Ground(dt);
       if(chapter===4 && state.mode==='play') updateCh4Ground(dt);
+      if(chapter===5 && state.mode==='play') updateCh5Ground(dt);
       if(state.mode==='play') updateGrum(dt);
       updateRaven(dt);
       updateCamera(dt);
@@ -2510,7 +2749,7 @@ renderHUD(); updateSaveInfo();
 state.mode='menu'; show('menu');
 $('loading').hidden = true;
 requestAnimationFrame(t=>{ last=t; frame(t); });
-window.__game = {c4, C4, boss, get ch4(){ return ch4; }, state, player, grum, raven, cam, renderer, scene, camera, c2, C2, fl, c3, C3, plats3, get ch3(){ return ch3; }, get ch2(){ return ch2; }, get chapter(){ return chapter; }, get composer(){ return composer; }};
+window.__game = {get ch5(){ return ch5; }, c5, C5, bushes, c4, C4, boss, get ch4(){ return ch4; }, state, player, grum, raven, cam, renderer, scene, camera, c2, C2, fl, c3, C3, plats3, get ch3(){ return ch3; }, get ch2(){ return ch2; }, get chapter(){ return chapter; }, get composer(){ return composer; }};
 </script>
 </body>
 </html>
